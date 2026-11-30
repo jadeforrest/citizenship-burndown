@@ -352,6 +352,50 @@ BURNDOWN_FUZZ_CASES=20000 python3 -m unittest test_burndown.FuzzFifo        # ~1
 FLPT_FUZZ_CASES=5000 python3 -m unittest test_flpt_watch.FuzzSnapshots   # ~6s
 ```
 
+Mutation testing is mutmut 3, configured in [setup.cfg](setup.cfg) and run
+only through [mutation.sh](mutation.sh) (slow pass: ~17 minutes cold, ~3.5
+mutants a second; mutmut keeps per-function results in the gitignored
+`reports/mutants`, so a re-run after a small change only retests what
+changed, and mutmut runs each mutant against only the tests that reached
+it):
+
+```bash
+./mutation.sh          # incremental; per-file summary in reports/mutmut-summary.txt
+./mutation.sh --cold   # discard cached results first (before quoting a baseline)
+```
+
+It mutates `burndown.py` and `flpt_watch.py`, running `test_burndown`,
+`test_flpt_watch` and `test_backtest` (`backtest.py` is copied, not
+mutated; `test_crap` needs lizard and tests tooling). In `flpt_watch.py` the
+I/O adapters (`fetch` through `notify`) and the CLI loop (`main`) are fenced
+off with `# pragma: no mutate start/end`: their tests are mocks, and a hung
+loop's timeout counts as a kill. The sandbox: mutants run from
+`reports/mutants`, so `__file__`-relative state (`flpt_state.json`,
+`flpt_history.csv`, `flpt_failures`) resolves there; `HOME` is an empty temp
+dir (so `WIDGET_PATH` and `report-error` point nowhere real); and `curl`,
+`afplay` and `osascript` are stubs on `PATH` that fail. Never run bare
+`mutmut run`, which has none of that. Timeouts are 30x the measured test time
+plus 5s, generous on purpose.
+
+Baseline, cold, 2026-11-30, on that two-file list (survivor names in
+[mutation-baseline.txt](mutation-baseline.txt); compare per file and
+survivors, never the composite):
+
+| file | score | mutants | survived |
+|---|---|---|---|
+| burndown.py | 93.9% | 2,949 | 180 |
+| flpt_watch.py | 95.0% | 319 | 16 |
+
+No timeouts and no untested mutants. Many survivors are equivalent
+(`float("INF")`, an `or "XXXX"` fallback that fails to parse the same way,
+`newline=None` on macOS) or unasserted wording (`print_order`,
+`parse_args` help, `check_once`'s log lines). Real gaps worth a look:
+`position` survives `level = None` and `ahead = None` (the `first_down_to`
+chain across several cohorts behind the sweep isn't pinned), boundary
+mutants in `sweep_split` and `sweep_chance` (`<= 0` → `<= 1`, `months <=
+done` → `<`). `output_width`'s survivors are the terminal-size fallback,
+which the tests can't see.
+
 When mutation-testing this repo by patching `burndown.py` in place, disable
 bytecode caching (`python3 -B`, `PYTHONDONTWRITEBYTECODE=1`) and clear
 `__pycache__` between runs. Same-length edits (`== 1` -> `== 2`) leave the file

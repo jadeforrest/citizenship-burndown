@@ -59,6 +59,10 @@ SEED_HISTORY = {
 }
 
 
+# pragma: no mutate start
+# I/O adapters (curl fetch, state and failure files, report-error, afplay,
+# osascript) are not mutated: the tests mock them, so their mutants would
+# grade the mocks rather than any logic (CLAUDE.md, Mutation testing).
 def fetch() -> dict:
     # Canada.ca's CDN appears to block Python's urllib TLS fingerprint but
     # allows curl, so shell out rather than use urllib.request directly.
@@ -157,6 +161,7 @@ def notify(title: str, message: str) -> None:
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
+# pragma: no mutate end
 
 
 def section(data: dict, key: str) -> dict:
@@ -342,6 +347,9 @@ def check_once(state: dict) -> dict:
     return state
 
 
+# pragma: no mutate start
+# The CLI loop: argparse, sleep and the hourly retry. Its mutants mostly hang
+# the loop, and a timeout counts as a kill, so they'd only inflate the score.
 def main() -> None:
     parser = argparse.ArgumentParser(description="Watch the IRCC FLPT feed for updates.")
     parser.add_argument(
@@ -376,6 +384,7 @@ def main() -> None:
         except KeyboardInterrupt:
             print("\nStopped.")
             return
+# pragma: no mutate end
 
 
 if __name__ == "__main__":

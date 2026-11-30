@@ -1,3 +1,7 @@
 # Dev-only tooling for ./check.sh. The scripts and tests stay stdlib-only.
 coverage==7.17.3
 lizard==1.26.1
+
+# mutation testing (./mutation.sh)
+mutmut==3.9.0
+pytest==9.2.0
