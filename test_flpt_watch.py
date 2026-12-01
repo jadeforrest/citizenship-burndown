@@ -374,17 +374,22 @@ class Main(unittest.TestCase):
     def test_once_failure_exits_1_and_logs(self):
         self.assertEqual(self._main(RuntimeError("curl failed")),
                          (1, "Error checking feed: curl failed\n"))
-        self.reported.assert_called_once_with("check failed: RuntimeError: curl failed", notify=False)
+        self.reported.assert_not_called()  # one blip records nothing
 
-    def test_notifies_only_from_the_second_consecutive_failure(self):
+    def test_reports_only_from_the_third_consecutive_failure(self):
         self._main(RuntimeError("a"))
         self._main(RuntimeError("b"))
-        self.assertEqual(self.reported.call_args.kwargs, {"notify": True})
-        self.assertEqual(self.failures.read_text().strip(), "2")
+        self.reported.assert_not_called()
+        self._main(RuntimeError("c"))
+        self.reported.assert_called_once_with("check failed 3 runs in a row: RuntimeError: c")
+        self._main(RuntimeError("d"))
+        self.reported.assert_called_once_with("check failed 4 runs in a row: RuntimeError: d")
+        self.assertEqual(self.failures.read_text().strip(), "4")
         self._main(lambda state: state)  # success resets the streak
         self.assertFalse(self.failures.exists())
-        self._main(RuntimeError("c"))
-        self.assertEqual(self.reported.call_args.kwargs, {"notify": False})
+        self._main(RuntimeError("e"))
+        self._main(RuntimeError("f"))
+        self.reported.assert_not_called()
 
     def test_corrupt_failure_count_restarts_at_one(self):
         self.failures.write_text("junk")
@@ -399,9 +404,6 @@ class Main(unittest.TestCase):
                                     "--severity=warning", "--reason=boom"])
         self.assertTrue(any(a.startswith("--log=") and a.endswith("flpt_watch.launchd.log") for a in argv))
         self.assertNotIn("--no-notify", argv)
-        with unittest.mock.patch.object(w.subprocess, "run") as run:
-            w.report_failure("boom", notify=False)
-        self.assertEqual(run.call_args.args[0][-1], "--no-notify")
 
     def test_report_failure_never_raises(self):
         for error in (FileNotFoundError(), w.subprocess.TimeoutExpired("x", 30)):
