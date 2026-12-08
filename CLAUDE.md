@@ -486,7 +486,7 @@ each January, and is published as a private claude.ai artifact
 Claude session with the Artifact tool can publish: headless `claude -p` has
 no Artifact tool (checked 2026-11-25), so `flpt_watch.py` can't do it itself.
 Instead the desktop app's daily `citizenship-artifact` scheduled task
-(9:15, `~/.claude/scheduled-tasks/citizenship-artifact/SKILL.md`) runs
+(16:15, `~/.claude/scheduled-tasks/citizenship-artifact/SKILL.md`) runs
 `refresh.sh` and publishes only on `CHANGED`; it runs while the app is open.
 
 ## Code structure
