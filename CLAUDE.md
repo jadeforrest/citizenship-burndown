@@ -491,30 +491,59 @@ Instead the desktop app's daily `citizenship-artifact` scheduled task
 
 ### Cohort simulation
 
-`estimates_feed` has a `simulation` key (`simulation_feed`, `SIM_MONTHS` 24),
-drawn by the first section of [artifact/index.html](artifact/index.html)
-(plain SVG, from the same `data.json`): a stacked bar per settled cohort at the
-month on a slider (every historical month, then the projected ones), split into
-urgent, bulge, normal ("actively processing") and difficult cases. Only a
-cohort's total is observed; the split is modelled, past months too, so the page
-says "estimated" and that, with counts rounded to 100, a small cohort's split is
-mostly noise. The categories add up to the total and use no new parameters:
-bulge is the count above `cohort_size` before `settled_from` (any cohort that
-had one, whatever its year; 0 once settled and for projections), urgent is the
-trickle's share of the rest (`Rates.background`), difficult the `STRAGGLERS`
-share of what's left (all of it once the sweep has passed the cohort), normal
-the remainder (`split_counts`). Projected totals are the latest count times
-what `sweep_chance` hasn't cleared, so they never rise.
+`estimates_feed` has a `simulation` key (`simulation_feed`), drawn by the
+first section of [artifact/index.html](artifact/index.html) (plain SVG, from
+the same `data.json`): a stacked bar per cohort at the month on a slider
+(every historical month, then projected ones through `SIM_THROUGH`, 2035-12,
+and never fewer than `SIM_MONTHS` (24): `sim_months`), split into urgent,
+bulge, normal ("actively processing") and difficult cases. Only a cohort's
+total is observed; the split is modelled, past months too, so the page says
+"estimated" and that, with counts rounded to 100, a small cohort's split is
+mostly noise.
 
-Each projected month also has a `chance`, in percent, that someone in a group
-is processed *in that month* (`month_chances`): urgent is the trickle's monthly
-rate; not urgent is only the sweep (`sweep_hazard`: 0 before it `arrives` at the
-cohort and once it `ends`, per cohort in the feed); difficult is the leftover
-rate. `None` (the page says "no estimate") where there's no sweep pace
-(not urgent) or no measured leftover rate (difficult). The radio group on the
-page only picks which of the three it shows; the chart always shows all four
-categories. Cohorts still bulging aren't in `settled_cohorts`, so they aren't
-drawn. The page has no tests: check it in a browser after changing it.
+The split is by fate, from `group_shares` over the sweep's `Phases`
+(`sweep_phases`: when it arrives and ends, the share `cap` it takes and how
+many are `there` when it arrives; `sweep_split` reads its end from them too).
+Of those still waiting at a month (negative for history): urgent are those
+the trickle will process before the sweep arrives (all of them if it never
+does), so they run out as it gets there; normal the `cap` of the rest the
+sweep takes; difficult those it leaves (all of them once it has finished).
+Until 2026-12-11 urgent was one month's trickle (1.4%, about 30 people),
+invisible on the bars. Bulge comes out first: the count above `cohort_size`
+before `settled_from`, or for a cohort still bulging above its latest count
+(`bulge_amount`); 0 for projections.
+
+Cohorts after the settled run (`later_cohorts`: every one with an own count,
+the bulging ones too, `settled` False and starred on the page) are drawn as
+well. position() gives a bulging cohort nothing to take, so `sim_positions`
+treats each later one as behind the sweep: it takes all but `STRAGGLERS` of
+its latest count, after the work ahead of the first later one plus what it
+takes of those in between. Their latest count may still be mid-bulge, so
+they're rough.
+
+Each projected month has `chance` and `by`, in percent, per group
+(`SIM_GROUPS`): the chance of being processed in that month and by its end,
+counting from now (`group_hazards`, compounded in `projected_rows`). Before
+the sweep arrives only the urgent go (the trickle); while it's in the cohort
+the urgent go at the overall rate and the not urgent at the sweep's
+(`sweep_hazard`), difficult not at all; once it has finished, everyone
+still waiting is a leftover at the leftover rate. `None` (the page says "no
+estimate") where there's no sweep pace (not urgent) or no measured leftover
+rate (difficult). Projected totals are the latest count times what
+`sweep_chance` hasn't cleared, so they never rise.
+
+The feed is packed (`packed`, about a fifth of the size): per cohort,
+`counts` is one `SIM_COUNTS` list per month from `from` (null for a gap) and
+`chance`/`by` one `SIM_GROUPS` list per projected month; `--json` writes
+compact JSON (about 120 KB, up from 30 KB before the 2035 horizon and the
+later cohorts). The page defaults to 2025-07 and urgent. It has no tests:
+check it in a browser after changing it, with
+
+```bash
+artifact/preview.sh    # fresh data in a temp folder, http://localhost:8000
+```
+
+(also the `artifact-preview` entry in `.claude/launch.json`).
 
 ## Code structure
 

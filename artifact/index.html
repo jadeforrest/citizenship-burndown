@@ -1,4 +1,6 @@
+<meta charset="utf-8">
 <title>Citizenship Burndown</title>
+<meta name="claude:search" content="Estimates of when each monthly cohort of Canadian proof-of-citizenship applications will be processed. A month slider steps through a stacked bar chart of each cohort's waiting applicants, split into urgent, bulge, actively processing and difficult cases, with the chance of being processed by that month. Below it, a timeline per cohort of when an oldest-first sweep arrives and finishes.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
@@ -41,18 +43,36 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 .sim { margin-bottom: 36px; --c-urgent: #3a7ca5; --c-bulge: #d9962b; --c-normal: var(--sweep); --c-difficult: #8a8f98; }
 .sim[hidden] { display: none; }
 .sim h2 { font-family: var(--display); font-weight: 600; font-size: 1.15rem; margin: 0 0 4px; }
-.sim .controls { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; margin: 12px 0; }
-.sim fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
-.sim legend { float: left; padding: 0; margin-right: 12px; color: var(--muted); font-size: 13px; }
-.sim select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 2px 6px; }
-.sim label { display: inline-flex; align-items: center; gap: 6px; }
+/* The controls: a boxed panel so they read as things to pick. */
+.sim .controls { display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; margin: 14px 0;
+  padding: 14px 16px; border: 1.5px solid var(--sweep); border-radius: 10px;
+  background: color-mix(in srgb, var(--sweep) 6%, var(--bg)); }
+.sim .pick { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
+.sim fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sim legend { float: left; padding: 0; margin-right: 10px; font-weight: 600; }
+.sim select { font: inherit; font-size: 16px; font-weight: 600; color: var(--fg); background: var(--bg);
+  border: 1.5px solid var(--fg); border-radius: 8px; padding: 0 10px; min-height: 44px; cursor: pointer; }
+.seg label { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px;
+  border: 1.5px solid var(--fg); border-radius: 999px; background: var(--bg); cursor: pointer; font-weight: 500; }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+/* Each group's button takes its bar colour when picked. */
+.seg label { --on: var(--c-normal); }
+.seg label:has(input[value="urgent"]) { --on: var(--c-urgent); }
+.seg label:has(input[value="difficult"]) { --on: var(--c-difficult); }
+.seg label:has(input:checked) { background: var(--on); border-color: var(--on); color: #fff; }
+.seg label:has(input:focus-visible), .sim select:focus-visible, .slider input:focus-visible {
+  outline: 2px solid var(--sweep); outline-offset: 2px; }
 .sim svg { width: 100%; height: auto; display: block; }
 .sim svg text { font-family: var(--body); font-size: 11px; fill: var(--muted); }
 .sim svg text.hi { fill: var(--fg); font-weight: 600; }
-.slider { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: center; margin-top: 10px; }
-.slider input { width: 100%; accent-color: var(--sweep); }
-.slider output { font-variant-numeric: tabular-nums; font-weight: 500; }
-.chance { margin: 10px 0 0; min-height: 3.1em; font-weight: 500; }
+.slider { display: grid; grid-template-columns: minmax(0, 1fr) 11em; gap: 0 14px; align-items: center; margin-top: 10px; }
+.slider input { width: 100%; min-height: 44px; accent-color: var(--sweep); margin: 0; }
+.slider output { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 16px; }
+.ticks { position: relative; height: 1.2em; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ticks span { position: absolute; transform: translateX(-50%); }
+.chance { margin: 10px 0 0; min-height: 3.1em; font-weight: 500; font-size: 16px; }
+.chance b { font-size: 1.25em; color: var(--sweep); }
+.split { margin: 4px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 </style>
 <main>
   <h1>When each cohort is processed</h1>
@@ -60,11 +80,11 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
   <section class="sim" id="sim" hidden aria-labelledby="sim-title">
     <h2 id="sim-title">Cohort simulation (estimated)</h2>
     <div class="controls">
-      <label>Your cohort <select id="sim-cohort"></select></label>
-      <fieldset>
-        <legend>Chance of being processed, if you are</legend>
-        <label><input type="radio" name="sim-group" value="urgent"> Urgent</label>
-        <label><input type="radio" name="sim-group" value="not_urgent" checked> Not urgent</label>
+      <label class="pick">Your cohort <select id="sim-cohort"></select></label>
+      <fieldset class="seg">
+        <legend>If your case is</legend>
+        <label><input type="radio" name="sim-group" value="urgent" checked> Urgent</label>
+        <label><input type="radio" name="sim-group" value="not_urgent"> Not urgent</label>
         <label><input type="radio" name="sim-group" value="difficult"> Difficult</label>
       </fieldset>
     </div>
@@ -73,10 +93,13 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
     <div class="slider">
       <input type="range" id="sim-month" min="0" max="0" step="1" aria-label="Month">
       <output id="sim-month-label" for="sim-month"></output>
+      <div class="ticks" id="sim-ticks" aria-hidden="true"></div>
     </div>
     <p class="chance" id="sim-chance" aria-live="polite"></p>
+    <p class="split" id="sim-split"></p>
     <div class="notes">
-      <p>Only each cohort's total is observed. The split into urgent, bulge, actively processing and difficult cases is <b>estimated</b> by the model, for past months too. IRCC rounds its counts to the nearest 100, so the split for a small cohort is mostly noise. The bulge is a new cohort's count above the size it settled at, so it only shows in the months before it settled. Months marked projected come from the model at today's rates.</p>
+      <p>Only each cohort's total is observed. The split is <b>estimated</b> by the model, for past months too: <b>urgent</b> are those the trickle will process before the sweep reaches the cohort, so they run out as it gets there; <b>normal</b> are those the sweep will process; <b>difficult</b> are those it will pass over, who are processed at the leftover rate once it has. The <b>bulge</b> is a new cohort's count above the size it settled at, so it only shows in the months before it settled. IRCC rounds its counts to the nearest 100, so the split for a small cohort is mostly noise.</p>
+      <p>The chance above is of having been processed by the end of the month on the slider, counting from now: an urgent case goes at the trickle's rate until the sweep arrives, then with it; a not urgent case waits for the sweep; a difficult one waits for the sweep to finish. Anyone still waiting after the sweep is a leftover. Months marked projected come from the model at today's rates. Cohorts marked * are still settling: they're drawn at their latest count, which may still fall a long way, so treat them as rough.</p>
     </div>
   </section>
   <div class="legend" aria-hidden="true">
@@ -229,7 +252,8 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 </script>
 <script>
 // The cohort simulation: plain SVG over feed.simulation (burndown.py's
-// simulation_feed). The same data.json, so no new requests.
+// simulation_feed, packed: counts per month, chance and by per projected
+// month). The same data.json, so no new requests.
 (function () {
   const $ = id => document.getElementById(id);
   const NS = "http://www.w3.org/2000/svg";
@@ -237,6 +261,8 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
                  ["normal", "Normal (actively processing)"], ["difficult", "Difficult cases"]];
   const GROUPS = { urgent: "Urgent", not_urgent: "Not urgent", difficult: "Difficult" };
   const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const idx = m => +m.slice(0, 4) * 12 + (+m.slice(5) - 1);
+  const label = i => Math.floor(i / 12) + "-" + String(i % 12 + 1).padStart(2, "0");
   const nice = m => MONTHS[+m.slice(5) - 1] + " " + m.slice(0, 4);
   const num = n => Math.round(n).toLocaleString("en-US");
   const el = (name, attrs, text) => {
@@ -245,71 +271,123 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
     if (text !== undefined) e.textContent = text;
     return e;
   };
-  let sim, byCohort, cohort, group = "not_urgent", at = 0, firstProjected = 0, biggest = 1;
+  let sim, byCohort = {}, info = {}, cohort, group = "urgent", at = 0, firstProjected = 0, biggest = 1;
+
+  // A packed cohort as rows by month: its counts, and chance and by when projected.
+  function unpack(c) {
+    const kinds = {}, rows = {};
+    sim.months.forEach(m => { kinds[m.month] = m.kind; });
+    const start = idx(c.from);
+    let p = 0;
+    c.counts.forEach((counts, i) => {
+      if (!counts) return;
+      const month = label(start + i), row = { month, kind: kinds[month] };
+      sim.counts.forEach((k, j) => { row[k] = counts[j]; });
+      if (row.kind === "projected" && c.chance[p]) {
+        row.chance = {}; row.by = {};
+        sim.groups.forEach((g, j) => { row.chance[g] = c.chance[p][j]; row.by[g] = c.by[p][j]; });
+        p++;
+      }
+      rows[month] = row;
+    });
+    return rows;
+  }
+
+  // The month `months` after the latest period, for "around Aug 2028".
+  const after = months => nice(label(idx(sim.months[firstProjected - 1].month) + Math.round(months)));
+
+  function phaseText(c, ahead) {
+    if (c.arrives === null) return "The sweep isn't expected to reach " + c.cohort + ".";
+    if (ahead <= c.arrives) return "The sweep reaches " + c.cohort + " around " + after(c.arrives) + ".";
+    if (c.ends !== null && ahead - 1 < c.ends)
+      return "The sweep is in " + c.cohort + " until around " + after(c.ends) + ".";
+    return "The sweep has finished with " + c.cohort + ": anyone still waiting is a leftover.";
+  }
 
   function chanceText(row, ahead) {
-    const c = sim.cohorts.find(x => x.cohort === cohort), label = GROUPS[group];
-    if (!row) return "No estimate for " + cohort + " in this month.";
-    if (row.kind === "historical") {
-      return "Historical month: about " + num(row.total) + " still waiting from " + cohort +
-        ". Estimated split: " + PARTS.map(([k, name]) => num(row[k]) + " " + name.toLowerCase()).join(", ") + ".";
-    }
-    const v = row.chance[group];
-    if (v === null) return label + ": no estimate.";
-    if (v === 0 && group === "not_urgent") {
-      if (c.arrives === null) return label + ": 0%, the sweep isn't expected to reach this cohort.";
-      if (ahead <= c.arrives) return label + ": 0%, the sweep hasn't reached this cohort yet.";
-      if (c.ends !== null && ahead - 1 >= c.ends) return label + ": 0%, the sweep has finished with this cohort.";
-    }
-    return label + ": " + v + "% chance of being processed in this month.";
+    const c = info[cohort], name = GROUPS[group];
+    if (!row) return ["No estimate for " + cohort + " in this month."];
+    if (row.kind === "historical") return ["A past month: the bars are IRCC's counts, split by the model."];
+    const v = row.chance[group], by = row.by[group];
+    if (v === null) return [name + ": no estimate (the model has nothing to base it on)."];
+    return [name + ": ", by + "%", " chance of having been processed by the end of " +
+      nice(row.month) + " (" + v + "% in that month). " + phaseText(c, ahead)];
+  }
+
+  function splitText(row) {
+    if (!row) return "";
+    const parts = PARTS.filter(([k]) => row[k] > 0).map(([k, n]) => num(row[k]) + " " + n.toLowerCase());
+    return "Still waiting from " + cohort + " in " + nice(row.month) + ": about " + num(row.total) +
+      (parts.length ? " (estimated " + parts.join(", ") + ")." : ".");
   }
 
   function draw() {
     const month = sim.months[at], svg = $("sim-chart");
-    const left = 64, right = 70, width = 860, rowH = 24, plot = width - left - right;
+    const left = 72, right = 64, width = 860, rowH = 24, plot = width - left - right, end = left + plot;
     svg.setAttribute("viewBox", "0 0 " + width + " " + (sim.cohorts.length * rowH + 6));
     svg.replaceChildren();
     sim.cohorts.forEach((c, i) => {
       const row = byCohort[c.cohort][month.month], sel = c.cohort === cohort, y = 4 + i * rowH;
-      svg.appendChild(el("text", { x: left - 8, y: y + 13, "text-anchor": "end", class: sel ? "hi" : "" }, c.cohort));
+      svg.appendChild(el("text", { x: left - 8, y: y + 13, "text-anchor": "end", class: sel ? "hi" : "" },
+                         c.cohort + (c.settled ? "" : " *")));
       if (!row) { svg.appendChild(el("text", { x: left, y: y + 13 }, "no figure")); return; }
-      let x = left;
+      let x = left, clipped = false;
       PARTS.forEach(([k, name]) => {
-        const w = row[k] / biggest * plot;
-        if (w <= 0) return;
+        let w = row[k] / biggest * plot;
+        if (w <= 0 || x >= end) return;
+        if (x + w > end) { w = end - x; clipped = true; }
         const r = el("rect", { x, y, width: w, height: rowH - 6, rx: 2, style: "fill:var(--c-" + k + ")",
-                               opacity: sel ? 1 : 0.4 });
+                               opacity: sel ? 1 : 0.45 });
         r.appendChild(el("title", {}, c.cohort + ", " + name + " (estimated): " + num(row[k])));
         svg.appendChild(r);
         x += w;
       });
-      svg.appendChild(el("text", { x: x + 6, y: y + 13, class: sel ? "hi" : "" }, num(row.total)));
+      svg.appendChild(el("text", { x: x + 6, y: y + 13, class: sel ? "hi" : "" },
+                         (clipped ? "› " : "") + num(row.total)));
     });
   }
 
   function update() {
-    const month = sim.months[at];
+    const month = sim.months[at], row = byCohort[cohort][month.month];
     const ahead = at - firstProjected + 1;
     $("sim-month-label").textContent = nice(month.month) + " · " + month.kind;
     $("sim-month").setAttribute("aria-valuetext", nice(month.month) + ", " + month.kind);
-    $("sim-chance").textContent = chanceText(byCohort[cohort][month.month], ahead);
+    // Text nodes only, with the chance in bold: the feed's values are never markup.
+    const [lead, bold, rest] = chanceText(row, ahead), strong = document.createElement("b");
+    strong.textContent = bold || "";
+    $("sim-chance").replaceChildren(lead, ...(bold ? [strong, rest] : []));
+    $("sim-split").textContent = splitText(row);
     draw();
+  }
+
+  // A year label under the slider at each January.
+  function ticks() {
+    const last = sim.months.length - 1;
+    $("sim-ticks").replaceChildren(...sim.months.flatMap((m, i) => {
+      if (!m.month.endsWith("-01") || !last) return [];
+      const s = document.createElement("span");
+      s.style.left = (i / last * 100) + "%";
+      s.textContent = m.month.slice(0, 4);
+      return [s];
+    }));
   }
 
   function setup(feed) {
     sim = feed.simulation;
-    if (!sim || !sim.cohorts || !sim.cohorts.length) return;
-    byCohort = {};
+    if (!sim || !sim.cohorts || !sim.cohorts.length || !sim.counts) return;
+    firstProjected = Math.max(1, sim.months.findIndex(m => m.kind === "projected"));
     sim.cohorts.forEach(c => {
-      byCohort[c.cohort] = {};
-      c.months.forEach(r => { byCohort[c.cohort][r.month] = r; biggest = Math.max(biggest, r.total); });
+      info[c.cohort] = c;
+      byCohort[c.cohort] = unpack(c);
+      // Scale to the biggest count net of its bulge: a bulge runs off the edge.
+      Object.values(byCohort[c.cohort]).forEach(r => { biggest = Math.max(biggest, r.total - r.bulge); });
     });
-    firstProjected = Math.max(0, sim.months.findIndex(m => m.kind === "projected"));
-    at = Math.min(firstProjected + 1, sim.months.length - 1);
-    cohort = byCohort[feed.cohort] ? feed.cohort : sim.cohorts[0].cohort;
+    at = Math.min(firstProjected, sim.months.length - 1);
+    cohort = byCohort["2025-07"] ? "2025-07" : byCohort[feed.cohort] ? feed.cohort : sim.cohorts[0].cohort;
     $("sim-cohort").replaceChildren(...sim.cohorts.map(c => {
       const o = document.createElement("option");
-      o.value = o.textContent = c.cohort;
+      o.value = c.cohort;
+      o.textContent = c.cohort + (c.settled ? "" : " (still settling)");
       o.selected = c.cohort === cohort;
       return o;
     }));
@@ -324,8 +402,11 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
     slider.value = at;
     slider.addEventListener("input", () => { at = +slider.value; update(); });
     $("sim-cohort").addEventListener("change", e => { cohort = e.target.value; update(); });
-    document.querySelectorAll('input[name="sim-group"]').forEach(r =>
-      r.addEventListener("change", () => { if (r.checked) { group = r.value; update(); } }));
+    document.querySelectorAll('input[name="sim-group"]').forEach(r => {
+      r.checked = r.value === group;
+      r.addEventListener("change", () => { if (r.checked) { group = r.value; update(); } });
+    });
+    ticks();
     $("sim").hidden = false;
     update();
   }

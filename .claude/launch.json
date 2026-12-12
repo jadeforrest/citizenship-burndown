@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "artifact-preview",
+      "runtimeExecutable": "artifact/preview.sh",
+      "runtimeArgs": [],
+      "port": 8000
+    }
+  ]
+}
