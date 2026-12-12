@@ -1571,8 +1571,8 @@ PARTS = ("urgent", "bulge", "normal", "difficult")
 # 2026-08: 2,000, 9,000, 12,000, 6,000) and 2025-07 settled at 1,500 behind it.
 LATER_COHORTS = from_own({
     "2025-04": [1100] * 6 + [900, 700, 500, 400, 300], "2025-05": [2000] * 11,
-    "2025-06": [2000] * 8 + [9000, 12000, 6000], "2025-07": [1500] * 11},
-    first="2026-01", tail=1500)
+    "2025-06": [2000] * 8 + [9000, 12000, 6000], "2025-07": [1500] * 11,
+    "2025-08": [1200] * 11}, first="2026-01", tail=1500)
 LATER_COHORTS["2025-07"] = [(p, n) for p, n in LATER_COHORTS["2025-07"] if p >= "2026-08"]
 
 
@@ -1669,7 +1669,7 @@ class SimulationFeed(FixtureModel):
         sim = self.feed(LATER_COHORTS)
         self.assertEqual([(c["cohort"], c["settled"]) for c in sim["cohorts"]],
                          [("2025-04", True), ("2025-05", True),
-                          ("2025-06", False), ("2025-07", True)])
+                          ("2025-06", False), ("2025-07", True), ("2025-08", True)])
         self.assertEqual(b.later_cohorts(LATER_COHORTS, []), [])
         # Still bulging: its bulge is what it showed above its latest count.
         rows = self.rows(sim, "2025-06")
@@ -1685,6 +1685,10 @@ class SimulationFeed(FixtureModel):
         # to 2025-07's work ahead; here it takes half (STRAGGLERS is 0.5).
         self.assertEqual(positions["2025-06"], b.Position(1000.0, 6000.0, 3000.0))
         self.assertEqual(positions["2025-07"], b.Position(4000.0, 1500.0, 750.0))
+        # position() counts 2025-07's take ahead of 2025-08 (1,750): the work
+        # is the first later one's plus every later take, counted once.
+        self.assertEqual(b.position(LATER_COHORTS, "2025-08", "2026-11").work, 1750.0)
+        self.assertEqual(positions["2025-08"], b.Position(4750.0, 1200.0, 600.0))
         # A later cohort without a count in `last` has no position, and
         # adds nothing to the work behind it.
         cut = b.sim_positions(LATER_COHORTS, names, later, "2026-07")
@@ -1850,13 +1854,22 @@ class SimulationFeed(FixtureModel):
                          (0.0, 3.0, 0.3, 1000.0))
         self.assertEqual(b.sweep_phases(0.0, b.Position(100.0, 1000, 500.0), 100.0),
                          (1.0, 6.0, 0.5, 1000.0))
+        # Under one file of work, take, pace or waiting still counts.
+        self.assertEqual(b.sweep_phases(0.0, b.Position(0.5, 10, 0.0), 5.0).ends, 0.1)
+        self.assertEqual(b.sweep_phases(0.0, b.Position(0.0, 10, 0.5), 5.0).ends, 0.1)
+        self.assertEqual(b.sweep_phases(0.0, b.Position(1.0, 10, 0.5), 0.5),
+                         (2.0, 3.0, 0.05, 10.0))
+        self.assertEqual(b.sweep_phases(0.0, b.Position(1.0, 0.5, 0.5), 5.0).cap, 1.0)
         # sweep_split ends where the phases do.
         self.assertEqual(b.sweep_split(0.0, b.Position(100.0, 1000, 500.0), 100.0).ends, 6.0)
+        # Leftovers that clear at once are half done when the sweep ends.
+        self.assertEqual(b.sweep_split(0.0, b.Position(100.0, 1000, 500.0), 100.0, 1.0),
+                         b.Split(6.0, 0.5, 6.0))
 
     def test_group_hazards(self):
         rates = b.Rates(0.1, 0.2, 10.0, 3)
         phases = b.Phases(2.0, 4.0, 0.5, 100.0)
-        self.assertEqual(b.group_hazards(rates, 2, phases, 0.1),
+        self.assertEqual(b.group_hazards(rates, 2, phases, 0.15),
                          {"urgent": 0.1, "not_urgent": 0.0, "difficult": 0.0})
         hazards = b.group_hazards(rates, 3, phases, 0.19)
         self.assertEqual((hazards["urgent"], hazards["difficult"]), (0.19, 0.0))
@@ -1917,12 +1930,17 @@ class SimulationFeed(FixtureModel):
         # A negative count is none.
         row = b.history_row({"2025-07": -50.0}, "2025-07", "2025-07",
                             b.Rates(0.1, 0.2, 5.0), None)
-        self.assertEqual((row["total"], row["normal"]), (0.0, 0.0))
+        self.assertEqual((row["total"], row["normal"], row["kind"]), (0.0, 0.0, "historical"))
+        # Without a sweep pace the sweep never arrives: all urgent.
+        row = b.history_row({"2025-07": 1000.0}, "2025-07", "2025-07",
+                            b.Rates(0.1, 0.2, None), b.Position(500.0, 1000.0, 800.0))
+        self.assertEqual(row["urgent"], 1000)
 
     def test_sweep_hazard_at_the_edges(self):
         rates = b.Rates(0.1, 0.2, 10.0, 3)
         self.assertEqual(b.sweep_hazard(rates, 0.19, 2, 2.0, 9.0), 0.0)  # arrives now
         self.assertAlmostEqual(b.sweep_hazard(rates, 0.19, 3, 2.0, 4.0), 0.1)  # last month
+        self.assertEqual(b.sweep_hazard(rates, 0.19, 5, 2.0, 4.0), 0.0)        # just ended
 
     def test_projected_rows_exactly(self):
         pos = b.Position(0.0, 1000, 300.0)

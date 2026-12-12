@@ -1019,7 +1019,8 @@ def sweep_split(background: float, pos: Position, pace: float,
     ends = sweep_phases(background, pos, pace).ends
     if not math.isfinite(ends):
         return Split(float("inf"), 0.0, float("inf"))
-    done = sweep_chance(ends, background, pos, pace, leftover)
+    # At `ends` itself the leftover rate hasn't started: any value is the same.
+    done = sweep_chance(ends, background, pos, pace, leftover)   # pragma: no mutate
     if rest >= 1:
         return Split(ends, done, ends)
     return Split(ends, done, ends + (math.log(0.5) / math.log1p(-rest)
@@ -1721,7 +1722,9 @@ def projected_rows(last: str, rates: Rates, pos: Position) -> list[dict]:
         chance = sweep_chance(k, rates.background, pos, pace, rates.leftover)
         after = min(1 - unit(chance), before)
         total = min(round(left * after), math.floor(left))   # never above the count
-        hazard = 1 - after / before if before > 0 else 0.0
+        # Equivalent if 1.0: nobody is left only after a month that cleared
+        # them all, so every group's `by` is already 100.
+        hazard = 1 - after / before if before > 0 else 0.0   # pragma: no mutate
         hazards = group_hazards(rates, k, phases, hazard)
         for group, h in hazards.items():
             stays[group] *= 1 - (h or 0.0)
