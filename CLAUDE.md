@@ -489,6 +489,33 @@ Instead the desktop app's daily `citizenship-artifact` scheduled task
 (16:15, `~/.claude/scheduled-tasks/citizenship-artifact/SKILL.md`) runs
 `refresh.sh` and publishes only on `CHANGED`; it runs while the app is open.
 
+### Cohort simulation
+
+`estimates_feed` has a `simulation` key (`simulation_feed`, `SIM_MONTHS` 24),
+drawn by the first section of [artifact/index.html](artifact/index.html)
+(plain SVG, from the same `data.json`): a stacked bar per settled cohort at the
+month on a slider (every historical month, then the projected ones), split into
+urgent, bulge, normal ("actively processing") and difficult cases. Only a
+cohort's total is observed; the split is modelled, past months too, so the page
+says "estimated" and that, with counts rounded to 100, a small cohort's split is
+mostly noise. The categories add up to the total and use no new parameters:
+bulge is the count above `cohort_size` before `settled_from` (any cohort that
+had one, whatever its year; 0 once settled and for projections), urgent is the
+trickle's share of the rest (`Rates.background`), difficult the `STRAGGLERS`
+share of what's left (all of it once the sweep has passed the cohort), normal
+the remainder (`split_counts`). Projected totals are the latest count times
+what `sweep_chance` hasn't cleared, so they never rise.
+
+Each projected month also has a `chance`, in percent, that someone in a group
+is processed *in that month* (`month_chances`): urgent is the trickle's monthly
+rate; not urgent is only the sweep (`sweep_hazard`: 0 before it `arrives` at the
+cohort and once it `ends`, per cohort in the feed); difficult is the leftover
+rate. `None` (the page says "no estimate") where there's no sweep pace
+(not urgent) or no measured leftover rate (difficult). The radio group on the
+page only picks which of the three it shows; the chart always shows all four
+categories. Cohorts still bulging aren't in `settled_cohorts`, so they aren't
+drawn. The page has no tests: check it in a browser after changing it.
+
 ## Code structure
 
 ### flpt_watch.py
