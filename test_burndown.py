@@ -1441,6 +1441,9 @@ class Widget(unittest.TestCase):
 class EstimatesFeed(FixtureModel):
     def test_feed_is_the_short_table_as_data(self):
         feed = b.estimates_feed(FIFO_COHORTS, "2025-06")
+        # The simulation is a key of its own (SimulationFeed); every other
+        # key is as it was.
+        self.assertIsNotNone(feed.pop("simulation"))
         self.assertEqual(feed, {
             "version": 2, "period": "2026-10", "updated": None, "cohort": "2025-06",
             "model": {"trickle": 0.9, "leftover": 3.3, "leftover_half": 21,
@@ -1529,6 +1532,7 @@ class EstimatesFeed(FixtureModel):
     def test_feed_without_history_or_settled_cohorts(self):
         self.assertEqual(b.estimates_feed({})["period"], None)
         self.assertEqual(b.estimates_feed({})["rows"], [])
+        self.assertIsNone(b.estimates_feed({})["simulation"])
         early = {c: s for c, s in FIFO_COHORTS.items() if c < "2025-05"}
         self.assertEqual(b.estimates_feed(early)["rows"], [])
 
@@ -1553,6 +1557,197 @@ class EstimatesFeed(FixtureModel):
             self.assertEqual(b.feed_updated(path), "November 17, 2026")
             self.assertEqual(json.loads(run_main(path, ("--json",)))["updated"],
                              "November 17, 2026")
+
+
+# Two cohorts that bulged, both filed in 2025: 2025-06 and 2025-07 read
+# 9,000 in 2026-02 and settle from 2026-04 at 2,600 (so their size is 2,600).
+BULGE = [2000, 9000, 4000, 2600, 2600, 2500, 2500, 2500, 2400, 2400, 2400]
+BULGE_COHORTS = from_own({
+    "2025-04": [1100] * 6 + [900, 700, 500, 400, 300],
+    "2025-05": [2000, 2000, 2000, 2000, 1900, 1900, 1900, 1800, 1800, 1800, 1700],
+    "2025-06": BULGE, "2025-07": BULGE}, first="2026-01", tail=1500)
+PARTS = ("urgent", "bulge", "normal", "difficult")
+
+
+def check_simulation(test: unittest.TestCase, sim: dict) -> None:
+    """What every simulation_feed() must hold, whatever the history."""
+    axis = [m["month"] for m in sim["months"]]
+    for cohort in sim["cohorts"]:
+        rows = cohort["months"]
+        projected = [r for r in rows if r["kind"] == "projected"]
+        for row in rows:
+            test.assertIn(row["month"], axis)
+            test.assertGreaterEqual(min(row[p] for p in PARTS), 0)
+            test.assertAlmostEqual(sum(row[p] for p in PARTS), row["total"], places=6)
+            test.assertEqual("chance" in row, row["kind"] == "projected")
+        history = [r["total"] for r in rows if r["kind"] == "historical"]
+        totals = history[-1:] + [r["total"] for r in projected]
+        test.assertTrue(all(a >= b >= 0 for a, b in zip(totals, totals[1:])))
+        for k, row in enumerate(projected, 1):
+            test.assertEqual(set(row["chance"]), {"urgent", "not_urgent", "difficult"})
+            for value in row["chance"].values():
+                test.assertTrue(value is None or 0 <= value <= 100)
+            if cohort["arrives"] is None or k <= cohort["arrives"] - 0.05:
+                test.assertIn(row["chance"]["not_urgent"], (0, None))
+
+
+class SimulationFeed(FixtureModel):
+    @staticmethod
+    def feed(cohorts: dict, rates: b.Rates | None = None) -> dict:
+        return b.simulation_feed(cohorts, b.settled_cohorts(cohorts),
+                                 b.latest_period(cohorts), rates)
+
+    @staticmethod
+    def cohort(sim: dict, name: str) -> dict:
+        return next(c for c in sim["cohorts"] if c["cohort"] == name)
+
+    def test_holds_on_each_fixture(self):
+        for cohorts in (FIFO_COHORTS, BULGE_COHORTS):
+            sim = self.feed(cohorts)
+            self.assertEqual([c["cohort"] for c in sim["cohorts"]],
+                             b.settled_cohorts(cohorts))
+            check_simulation(self, sim)
+
+    def test_history_is_what_was_observed(self):
+        for cohorts in (FIFO_COHORTS, BULGE_COHORTS):
+            for cohort in self.feed(cohorts)["cohorts"]:
+                seen = {r["month"]: r["total"] for r in cohort["months"]
+                        if r["kind"] == "historical"}
+                self.assertEqual(seen, b.own_cohort(cohorts, cohort["cohort"]).waiting)
+
+    def test_months_run_from_the_first_period_to_the_projection(self):
+        axis = self.feed(FIFO_COHORTS)["months"]
+        self.assertEqual(axis[0], {"month": "2026-01", "kind": "historical"})
+        self.assertEqual(axis[9], {"month": "2026-10", "kind": "historical"})
+        self.assertEqual(axis[10], {"month": "2026-11", "kind": "projected"})
+        self.assertEqual(axis[-1], {"month": "2028-10", "kind": "projected"})
+        self.assertEqual(len(axis), 10 + b.SIM_MONTHS)
+
+    def test_no_bulge_without_one(self):
+        for cohort in self.feed(FIFO_COHORTS)["cohorts"]:
+            self.assertEqual({r["bulge"] for r in cohort["months"]}, {0})
+        sim = self.feed(BULGE_COHORTS)
+        for name in ("2025-04", "2025-05"):
+            self.assertEqual({r["bulge"] for r in self.cohort(sim, name)["months"]}, {0})
+
+    def test_a_cohort_filed_in_2025_shows_its_bulge(self):
+        # Above the 2,600 it settled at, until it settled in 2026-04.
+        for name in ("2025-06", "2025-07"):
+            rows = {r["month"]: r for r in self.cohort(self.feed(BULGE_COHORTS), name)["months"]}
+            self.assertEqual(rows["2026-01"]["bulge"], 0)
+            self.assertEqual(rows["2026-02"]["total"], 9000)
+            self.assertEqual(rows["2026-02"]["bulge"], 6400)
+            self.assertEqual(rows["2026-03"]["bulge"], 1400)
+            self.assertEqual(rows["2026-04"]["bulge"], 0)
+            self.assertEqual({r["bulge"] for r in rows.values()
+                              if r["month"] > "2026-03"}, {0})
+
+    def test_the_split_by_the_model_shares(self):
+        # 2025-06 in 2026-11: no bulge, so the trickle's share is urgent and
+        # STRAGGLERS (0.5 here) of the rest difficult.
+        rates = b.model_rates(FIFO_COHORTS, b.settled_cohorts(FIFO_COHORTS), "2026-10")
+        row = self.cohort(self.feed(FIFO_COHORTS), "2025-06")["months"][9]
+        urgent = round(row["total"] * rates.background)
+        difficult = round((row["total"] - urgent) * 0.5)
+        self.assertEqual((row["urgent"], row["difficult"]), (urgent, difficult))
+
+    def test_chances(self):
+        sim = self.feed(FIFO_COHORTS)
+        rates = b.model_rates(FIFO_COHORTS, b.settled_cohorts(FIFO_COHORTS), "2026-10")
+        front = self.cohort(sim, "2025-05")       # the sweep is in it now
+        self.assertEqual(front["arrives"], 0)
+        first = front["months"][10]["chance"]
+        self.assertEqual(first["urgent"], b.pct(rates.background))
+        self.assertEqual(first["difficult"], b.pct(rates.leftover))
+        self.assertGreater(first["not_urgent"], 0)
+        # The sweep is years from the cohorts behind it: nothing for the
+        # not urgent until it arrives.
+        behind = self.cohort(sim, "2025-07")
+        self.assertGreater(behind["arrives"], b.SIM_MONTHS)
+        self.assertEqual({r["chance"]["not_urgent"] for r in behind["months"]
+                          if r["kind"] == "projected"}, {0})
+
+    def test_not_urgent_ends_with_the_sweep(self):
+        # 2025-05's sweep ends within 4 years, so 24 months out it's not 0
+        # until the sweep is done: shortened here by a fast pace.
+        names = ["2025-05"]
+        fast = b.Rates(0.01, 0.03, 5000.0, 4)
+        sim = b.simulation_feed(FIFO_COHORTS, names, "2026-10", fast)
+        cohort = sim["cohorts"][0]
+        self.assertLess(cohort["ends"], 3)
+        late = [r["chance"]["not_urgent"] for r in cohort["months"][10:]
+                if r["month"] >= "2027-02"]
+        self.assertEqual(set(late), {0})
+        check_simulation(self, sim)
+
+    def test_null_where_the_model_has_no_basis(self):
+        blank = self.feed(FIFO_COHORTS, b.Rates(0.02, 0.03, None))
+        for cohort in blank["cohorts"]:
+            for row in cohort["months"][10:]:
+                self.assertEqual(row["chance"], {"urgent": 2.0, "not_urgent": None,
+                                                 "difficult": None})
+        known = self.feed(FIFO_COHORTS, b.Rates(0.02, 0.03, 100.0, 4))
+        chance = known["cohorts"][0]["months"][10]["chance"]
+        self.assertEqual(chance["difficult"], 3.0)
+        self.assertIsNotNone(chance["not_urgent"])
+        check_simulation(self, blank)
+        check_simulation(self, known)
+
+    def test_a_cohort_without_the_latest_figure_has_history_only(self):
+        sim = b.simulation_feed(self.cut(), ["2025-07"], "2026-10",
+                                b.Rates(0.01, 0.02, 100.0, 4))
+        cohort = sim["cohorts"][0]
+        self.assertEqual({r["kind"] for r in cohort["months"]}, {"historical"})
+        self.assertEqual((cohort["arrives"], cohort["ends"]), (None, None))
+        self.assertEqual(sim["months"][-1]["month"], "2028-10")
+
+    @staticmethod
+    def cut() -> dict:
+        """FIFO_COHORTS with 2025-07's own count missing in 2026-10."""
+        return {c: [(p, n) for p, n in s if not (c == "2025-08" and p == "2026-10")]
+                for c, s in FIFO_COHORTS.items()}
+
+    def test_a_cohort_the_sweep_has_passed_is_difficult_once_the_trickle_is_out(self):
+        # Nothing left for the sweep to take: all the rest is what it left.
+        self.assertEqual(b.group_shares(b.Rates(0.1, 0.2, 5.0), True), (0.1, 1.0))
+        self.assertEqual(b.group_shares(b.Rates(0.1, 0.2, 5.0), False), (0.1, 0.5))
+        rates = b.Rates(0.01, 0.1, 50.0, 4)
+        rows = b.projected_rows("2026-10", rates, b.Position(0.0, 1000, 0.0), 0.0, 0.0)
+        self.assertEqual(rows[0]["month"], "2026-11")
+        self.assertEqual([rows[0][p] for p in PARTS], [9, 0, 0, 891])   # of 900
+        self.assertEqual(rows[0]["chance"],
+                         {"urgent": 1.0, "not_urgent": 0.0, "difficult": 10.0})
+        check_simulation(self, self.feed(FLAT_COHORTS))
+
+    def test_split_counts(self):
+        self.assertEqual(b.split_counts(1000, 0, 0.1, 0.5),
+                         {"urgent": 100, "bulge": 0, "normal": 450, "difficult": 450})
+        self.assertEqual(b.split_counts(1000, 300, 0.1, 0.5),
+                         {"urgent": 70, "bulge": 300, "normal": 315, "difficult": 315})
+        # A bulge past the total is all of it; a negative one is none; shares
+        # past 1 are held to it.
+        self.assertEqual(b.split_counts(100, 500, 0.5, 0.5),
+                         {"urgent": 0, "bulge": 100, "normal": 0, "difficult": 0})
+        self.assertEqual(b.split_counts(100, -5, 2, 2),
+                         {"urgent": 100, "bulge": 0, "normal": 0, "difficult": 0})
+        self.assertEqual(b.split_counts(100, 0, 0, 2),
+                         {"urgent": 0, "bulge": 0, "normal": 0, "difficult": 100})
+
+    def test_small_helpers(self):
+        self.assertEqual(b.pct(0.0123), 1.2)
+        self.assertEqual((b.pct(2), b.pct(-1)), (100.0, 0.0))
+        self.assertIsNone(b.finite_or_none(float("inf")))
+        self.assertEqual(b.finite_or_none(2.34), 2.3)
+        rates = b.Rates(1.0, 1.0, 10.0, 3)
+        self.assertEqual(b.sweep_hazard(rates, 1.0, 3, 0.0, 9.0), 0.0)   # all trickle
+        rates = b.Rates(0.1, 0.2, 10.0, 3)
+        self.assertEqual(b.sweep_hazard(rates, 0.1, 1, 2.0, 9.0), 0.0)   # not arrived
+        self.assertEqual(b.sweep_hazard(rates, 0.1, 5, 2.0, 4.0), 0.0)   # sweep done
+        self.assertAlmostEqual(b.sweep_hazard(rates, 0.19, 3, 2.0, 9.0), 0.1)
+
+    def test_feed_is_json(self):
+        sim = self.feed(BULGE_COHORTS)
+        self.assertEqual(json.loads(json.dumps(sim, allow_nan=False)), sim)
 
 
 class MainReport(FixtureModel):
@@ -1789,6 +1984,26 @@ class FuzzPipeline(unittest.TestCase):
                 for cohort in b.settled_cohorts(cohorts):
                     if b.position(cohorts, cohort, last):
                         self.assertIn(f"  {cohort} ", out)
+
+    def test_simulation_never_breaks(self):
+        # Random walks of own counts (up to a bulge-sized jump): the
+        # simulation always adds up, never goes negative or up, and is JSON.
+        rng = random.Random(20261211)
+        for i in range(self.CASES):
+            n = rng.randint(5, 12)
+            own = {}
+            for k in range(rng.randint(1, 5)):
+                value, series = rng.randint(0, 40) * 100, []
+                for _ in range(n):
+                    series.append(float(value))
+                    value = max(value + rng.choice((-200, -100, 0, 0, 100, 5000)), 0)
+                own[f"2025-{4 + k:02d}"] = series
+            cohorts = from_own(own, first="2026-01", tail=rng.choice((0, 1500)))
+            with self.subTest(case=i, own=own):
+                sim = b.estimates_feed(cohorts)["simulation"]
+                if sim is not None:
+                    check_simulation(self, sim)
+                    json.dumps(sim, allow_nan=False)
 
     def test_shrink_rate_compounds_back_to_the_end_count(self):
         # Applying the rate for `months` months has to land on `end` again.
