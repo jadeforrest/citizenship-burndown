@@ -982,6 +982,30 @@ class Split(NamedTuple):
     half: float     # months until half of those it leaves have been processed
 
 
+class Phases(NamedTuple):
+    """When the sweep is in a cohort, as months from now (inf: never)."""
+    arrive: float    # it reaches the cohort
+    ends: float      # it has finished with it
+    cap: float       # the share of whoever is there when it arrives it takes
+    there: float     # how many are there then
+
+
+def sweep_phases(background: float, pos: Position, pace: float) -> Phases:
+    """
+    sweep_chance()'s phases for `pos`: a cohort the sweep has finished with
+    ends now; without a sweep (or anyone waiting) it never arrives.
+    """
+    base = unit(background)
+    if pos.work <= 0 and pos.take <= 0:
+        return Phases(0.0, 0.0, 0.0, 0.0)
+    if pace <= 0 or pos.waiting <= 0:
+        return Phases(math.inf, math.inf, 0.0, 0.0)
+    arrive = arrival(base, pos, pace)
+    there = pos.waiting * (1 - base) ** arrive
+    cap = unit(max(pos.take, 0.0) / pos.waiting)
+    return Phases(arrive, arrive + cap * there / pace, cap, there)
+
+
 def sweep_split(background: float, pos: Position, pace: float,
                 leftover: float | None = None) -> Split:
     """
@@ -992,15 +1016,9 @@ def sweep_split(background: float, pos: Position, pace: float,
     ends now, with no chance yet; without a sweep it never ends.
     """
     rest = max(unit(background if leftover is None else leftover), unit(background))
-    if pos.work <= 0 and pos.take <= 0:
-        ends = 0.0
-    elif pace <= 0 or pos.waiting <= 0:
+    ends = sweep_phases(background, pos, pace).ends
+    if not math.isfinite(ends):
         return Split(float("inf"), 0.0, float("inf"))
-    else:
-        arrive = arrival(unit(background), pos, pace)
-        there = pos.waiting * (1 - unit(background)) ** arrive
-        cap = unit(max(pos.take, 0.0) / pos.waiting)
-        ends = arrive + cap * there / pace
     done = sweep_chance(ends, background, pos, pace, leftover)
     if rest >= 1:
         return Split(ends, done, ends)
@@ -1556,30 +1574,39 @@ def feed_updated(path: Path) -> str | None:
 
 
 # The cohort simulation (the page's stacked chart and its slider): each
-# settled cohort's remaining people split into estimated groups, month by
-# month from the first period on record to SIM_MONTHS past the latest.
+# cohort's remaining people split into estimated groups, month by month from
+# the first period on record through SIM_THROUGH (at least SIM_MONTHS past
+# the latest).
 SIM_MONTHS = 24
+SIM_THROUGH = "2035-12"
+SIM_GROUPS = ("urgent", "not_urgent", "difficult")
+
+
+def sim_months(last: str) -> int:
+    """How many months the simulation projects past `last`."""
+    return max(SIM_MONTHS, month_index(SIM_THROUGH) - month_index(last))
 
 
 def sim_axis(first: str, last: str) -> list[dict]:
-    """The slider's months: `first` to `last` historical, then SIM_MONTHS projected."""
+    """The slider's months: `first` to `last` historical, then sim_months() projected."""
     return [{"month": month_label(i),
              "kind": "historical" if i <= month_index(last) else "projected"}
-            for i in range(month_index(first), month_index(last) + SIM_MONTHS + 1)]
+            for i in range(month_index(first), month_index(last) + sim_months(last) + 1)]
 
 
-def split_counts(total: float, bulge: float, urgent: float,
-                 difficult: float) -> dict[str, float]:
+def split_counts(total: float, bulge: float,
+                 shares: tuple[float, float, float]) -> dict[str, float]:
     """
     `total` as urgent, bulge, normal and difficult counts that sum to it.
-    The bulge comes out first (at most `total`). `urgent` is the share of the
-    rest the trickle clears, `difficult` the share of what's then left that
-    the sweep leaves behind; normal is the remainder, so the four always add up.
+    The bulge comes out first (at most `total`); the rest splits by
+    `shares`, the (urgent, normal, difficult) fractions from group_shares().
+    Normal takes the rounding, so the four always add up.
     """
+    urgent, _, difficult = shares
     bulge = min(max(bulge, 0.0), total)
     base = total - bulge
     urgent_n = min(round(base * unit(urgent)), base)
-    difficult_n = min(round((base - urgent_n) * unit(difficult)), base - urgent_n)
+    difficult_n = min(round(base * unit(difficult)), base - urgent_n)
     return {"urgent": urgent_n, "bulge": bulge,
             "normal": base - urgent_n - difficult_n, "difficult": difficult_n}
 
@@ -1587,11 +1614,16 @@ def split_counts(total: float, bulge: float, urgent: float,
 def bulge_amount(waiting: dict[str, float], period: str) -> float:
     """
     How much of a cohort's count in `period` is the bulge: what it showed
-    above its settled cohort_size() before settled_from(). 0 once settled,
-    and for a cohort without a size. Any cohort can have one, whatever its year.
+    above its settled cohort_size() before settled_from(). A cohort still
+    bulging is taken to have settled at its latest count. 0 once settled,
+    and for a settled cohort without a size. Any cohort can have one,
+    whatever its year.
     """
     size, settled = cohort_size(waiting), settled_from(waiting)
-    if size is None or settled is None or period >= settled:
+    if settled is None:
+        settled = max(waiting)
+        size = waiting[settled]
+    if size is None or period >= settled:
         return 0.0
     return max(waiting[period] - size, 0.0)
 
@@ -1599,6 +1631,33 @@ def bulge_amount(waiting: dict[str, float], period: str) -> float:
 def pct(chance: float) -> float:
     """A chance as percent, to a tenth."""
     return round(100 * unit(chance), 1)
+
+
+def group_shares(months: float, background: float, pos: Position | None,
+                 pace: float) -> tuple[float, float, float]:
+    """
+    Of a cohort's people still waiting `months` from now (back in its
+    history if negative), the (urgent, normal, difficult) fractions: urgent
+    the trickle will process before the sweep arrives (all of them if it
+    never does), normal the sweep will take, difficult it will leave behind
+    (all of them once it has passed). Without a Position, no urgent and the
+    sweep leaving STRAGGLERS.
+    """
+    if pos is None:
+        return 0.0, 1 - STRAGGLERS, STRAGGLERS
+    phases = sweep_phases(background, pos, pace)
+    if months < phases.arrive:
+        if not math.isfinite(phases.arrive):
+            return 1.0, 0.0, 0.0
+        rest = (1 - unit(background)) ** (phases.arrive - months)
+        return 1 - rest, rest * phases.cap, rest * (1 - phases.cap)
+    if months >= phases.ends:
+        return 0.0, 0.0, 1.0
+    # In the sweep: its leftovers are (1 - cap) of whoever was there when it
+    # arrived, of the (1 - gone) not yet processed.
+    gone = (months - phases.arrive) * pace / phases.there
+    difficult = (1 - phases.cap) / (1 - gone)
+    return 0.0, 1 - difficult, difficult
 
 
 def sweep_hazard(rates: Rates, hazard: float, month: int,
@@ -1614,51 +1673,64 @@ def sweep_hazard(rates: Rates, hazard: float, month: int,
     return unit((hazard - trickle) / (1 - trickle))
 
 
-def month_chances(rates: Rates, month: int, arrives: float, ends: float,
+def group_hazards(rates: Rates, month: int, phases: Phases,
                   hazard: float) -> dict[str, float | None]:
     """
-    The chance of being processed in projected `month` for each group:
-    urgent (the trickle's monthly rate), not urgent (only by the sweep, so
-    sweep_hazard()) and difficult (the leftover rate). None where the model
-    has no basis: no sweep pace, or no measured leftover rate.
+    The chance of being processed in projected `month` (1 = the next) for
+    someone still waiting in each group, given the overall `hazard`. Before
+    the sweep arrives only the urgent are (the trickle); while it's in the
+    cohort the urgent go at the overall rate and the not urgent at the
+    sweep's (sweep_hazard()); once it has finished, whoever is still waiting
+    is a leftover and goes at the leftover rate. None where the model has no
+    basis: no sweep pace (not urgent), or no measured leftover rate
+    (difficult).
     """
-    return {"urgent": pct(rates.background),
-            "not_urgent": (None if rates.pace is None else
-                           pct(sweep_hazard(rates, hazard, month, arrives, ends))),
-            "difficult": None if rates.leftover_months is None else pct(rates.leftover)}
+    done = month - 1 >= phases.ends
+    leftover = unit(rates.leftover)
+    urgent = (leftover if done else
+              unit(rates.background) if month <= phases.arrive else hazard)
+    not_urgent = None if rates.pace is None else (
+        leftover if done else
+        sweep_hazard(rates, hazard, month, phases.arrive, phases.ends))
+    difficult = None if rates.leftover_months is None else leftover if done else 0.0
+    return {"urgent": urgent, "not_urgent": not_urgent, "difficult": difficult}
 
 
-def group_shares(rates: Rates, passed: bool) -> tuple[float, float]:
-    """The urgent share (the trickle) and difficult share (STRAGGLERS, all once passed)."""
-    return unit(rates.background), 1.0 if passed else STRAGGLERS
-
-
-def history_row(waiting: dict[str, float], period: str, rates: Rates) -> dict:
+def history_row(waiting: dict[str, float], period: str, last: str,
+                rates: Rates, pos: Position | None) -> dict:
     """One observed month of a cohort: its count and the modelled split."""
     total = max(waiting[period], 0.0)
+    shares = group_shares(month_index(period) - month_index(last),
+                          rates.background, pos, rates.pace or 0.0)
     return {"month": period, "kind": "historical", "total": total,
-            **split_counts(total, bulge_amount(waiting, period),
-                           *group_shares(rates, False))}  # pragma: no mutate (None is as falsy as False)
+            **split_counts(total, bulge_amount(waiting, period), shares)}
 
 
-def projected_rows(last: str, rates: Rates, pos: Position, ends: float,
-                   arrives: float) -> list[dict]:
+def projected_rows(last: str, rates: Rates, pos: Position) -> list[dict]:
     """
-    A cohort's SIM_MONTHS after `last`: what's left is its count then times
-    what sweep_chance() hasn't processed (never rising), split as
-    split_counts() does, with the month's month_chances().
+    A cohort's sim_months() after `last`: what's left is its count then
+    times what sweep_chance() hasn't processed (never rising), split by
+    group_shares(). `chance` is each group's group_hazards() that month and
+    `by` the chance of having been processed by the end of it, both percent.
     """
     pace = rates.pace or 0.0
-    shares = group_shares(rates, ends <= 0)
+    phases = sweep_phases(rates.background, pos, pace)
     rows, before, left = [], 1.0, max(pos.waiting, 0.0)
-    for k in range(1, SIM_MONTHS + 1):
+    stays = dict.fromkeys(SIM_GROUPS, 1.0)
+    for k in range(1, sim_months(last) + 1):
         chance = sweep_chance(k, rates.background, pos, pace, rates.leftover)
         after = min(1 - unit(chance), before)
         total = min(round(left * after), math.floor(left))   # never above the count
         hazard = 1 - after / before if before > 0 else 0.0
+        hazards = group_hazards(rates, k, phases, hazard)
+        for group, h in hazards.items():
+            stays[group] *= 1 - (h or 0.0)
         rows.append({"month": month_label(month_index(last) + k), "kind": "projected",
-                     "total": total, **split_counts(total, 0.0, *shares),
-                     "chance": month_chances(rates, k, arrives, ends, hazard)})
+                     "total": total,
+                     **split_counts(total, 0.0, group_shares(k, rates.background, pos, pace)),
+                     "chance": {g: None if h is None else pct(h) for g, h in hazards.items()},
+                     "by": {g: None if h is None else pct(1 - stays[g])
+                            for g, h in hazards.items()}})
         before = after
     return rows
 
@@ -1669,41 +1741,106 @@ def finite_or_none(months: float) -> float | None:
 
 
 def cohort_simulation(cohorts: dict[str, list[tuple[str, float]]], name: str,
-                      last: str, rates: Rates) -> dict:
+                      last: str, rates: Rates, pos: Position | None) -> dict:
     """
     One cohort's months: every period it has an own count (historical), then,
-    if it has one in `last`, the projection. `arrives` and `ends` are the
-    months until the sweep reaches and leaves it (None: never).
+    with a Position in `last`, the projection. `arrives` and `ends` are the
+    months until the sweep reaches and leaves it (None: never); `settled`
+    is False for a cohort still bulging, whose latest count is taken as its
+    size (bulge_amount()).
     """
     waiting = own_cohort(cohorts, name).waiting
-    rows = [history_row(waiting, p, rates) for p in sorted(waiting)]
-    pos = position(cohorts, name, last)
+    rows = [history_row(waiting, p, last, rates, pos) for p in sorted(waiting)]
     arrives = ends = math.inf
     if pos is not None:
-        arrives = arrival_months(rates, pos)
         # The leftover rate only moves the half-life, never `ends`.
-        ends = sweep_split(rates.background, pos, rates.pace or 0.0).ends
-        rows += projected_rows(last, rates, pos, ends, arrives)
-    return {"cohort": name, "arrives": finite_or_none(arrives),
+        phases = sweep_phases(rates.background, pos, rates.pace or 0.0)
+        arrives, ends = phases.arrive, phases.ends
+        rows += projected_rows(last, rates, pos)
+    return {"cohort": name, "settled": settled_from(waiting) is not None, "arrives": finite_or_none(arrives),
             "ends": finite_or_none(ends), "months": rows}
+
+
+def later_cohorts(cohorts: dict[str, list[tuple[str, float]]],
+                  names: list[str]) -> list[str]:
+    """The cohorts after the settled run `names` with an own count, oldest first."""
+    if not names:
+        return []
+    return [c for c in sorted(cohorts)
+            if c > names[-1] and own_cohort(cohorts, c).waiting]
+
+
+def sim_positions(cohorts: dict[str, list[tuple[str, float]]], names: list[str],
+                  later: list[str], last: str) -> dict[str, Position | None]:
+    """
+    Each cohort's Position in `last`: position() for the settled `names`.
+    The `later` ones are all behind the sweep, so each takes all but
+    STRAGGLERS of its count, and the work ahead of each is the first one's
+    plus what the sweep takes of those in between (position() leaves out a
+    cohort still bulging, having no size for it).
+    """
+    out: dict[str, Position | None] = {n: position(cohorts, n, last) for n in names}
+    base, extra = None, 0.0
+    for name in later:
+        pos = position(cohorts, name, last)
+        if pos is not None:
+            base = pos.work if base is None else base
+            take = (1 - STRAGGLERS) * pos.waiting
+            pos = Position(base + extra, pos.waiting, take)
+            extra += take
+        out[name] = pos
+    return out
 
 
 def simulation_feed(cohorts: dict[str, list[tuple[str, float]]], names: list[str],
                     last: str, rates: Rates | None = None) -> dict:
     """
     The cohort simulation for the page: the slider's `months` (historical,
-    then projected) and, per settled cohort, a count for each of its months:
-    `total` and its estimated urgent (the trickle's share), bulge (above its
-    settled size, historical only), normal and difficult (what the sweep
-    leaves behind) parts, which add up to it. Only the total is observed;
-    the split is modelled. Projected months also give `chance`, in percent,
-    that someone in each group (urgent, not_urgent, difficult) is processed
-    in that month, null where the model has no basis.
+    then projected) and, per cohort from the first settled one on (those
+    after the settled run too; `settled` False while bulging), a count for each of its months:
+    `total` and its estimated urgent (the trickle's, until the sweep
+    arrives), bulge (above its settled size, historical only), normal (the
+    sweep's) and difficult (what the sweep leaves behind) parts, which add
+    up to it. Only the total is observed; the split is modelled. Projected
+    months also give, in percent, each group's (urgent, not_urgent,
+    difficult) `chance` of being processed in that month and `by` the end
+    of it, null where the model has no basis.
     """
     rates = rates or model_rates(cohorts, names, last)
-    sims = [cohort_simulation(cohorts, name, last, rates) for name in names]
+    later = later_cohorts(cohorts, names)
+    positions = sim_positions(cohorts, names, later, last)
+    sims = [cohort_simulation(cohorts, name, last, rates, positions[name])
+            for name in names + later]
     first = min(row["month"] for sim in sims for row in sim["months"])
-    return {"months": sim_axis(first, last), "cohorts": sims}
+    return {"months": sim_axis(first, last), "counts": list(SIM_COUNTS),
+            "groups": list(SIM_GROUPS), "cohorts": [packed(sim) for sim in sims]}
+
+
+SIM_COUNTS = ("total", "urgent", "bulge", "normal", "difficult")
+
+
+def compact(n: float | None) -> float | None:
+    """A figure for the feed: whole numbers without the `.0`."""
+    return int(n) if n is not None and float(n).is_integer() else n
+
+
+def packed(sim: dict) -> dict:
+    """
+    cohort_simulation() as the feed carries it, about a fifth the size:
+    `counts` has one SIM_COUNTS list per month from `from` (null for a month
+    without a figure), and `chance` and `by` one SIM_GROUPS list per
+    projected month, from the first.
+    """
+    rows = {r["month"]: r for r in sim["months"]}
+    start = min(rows)
+    span = range(month_index(start), month_index(max(rows)) + 1)
+    projected = [r for r in sim["months"] if r["kind"] == "projected"]
+    return {**{k: sim[k] for k in ("cohort", "settled", "arrives", "ends")},
+            "from": start,
+            "counts": [[compact(rows[m][k]) for k in SIM_COUNTS] if m in rows else None
+                       for m in map(month_label, span)],
+            **{key: [[compact(r[key][g]) for g in SIM_GROUPS] for r in projected]
+               for key in ("chance", "by")}}
 
 
 def estimates_feed(cohorts: dict[str, list[tuple[str, float]]],
@@ -1833,7 +1970,7 @@ def main(argv=()) -> None:
     cohorts = load_cohorts(HISTORY_PATH, rejected)
     if args.json:
         json.dump(estimates_feed(cohorts, args.cohort, feed_updated(HISTORY_PATH)),
-                  sys.stdout, indent=1)
+                  sys.stdout, separators=(",", ":"))   # compact: the simulation is ~120 KB
         print()
         return
     warn_rejected(rejected, width)
