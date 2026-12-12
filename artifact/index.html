@@ -37,10 +37,48 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
   text-decoration: underline dotted var(--sweep); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 .key { font-size: 12px; }
 .empty { color: var(--muted); padding: 40px 0; }
+/* The cohort simulation above the timeline. */
+.sim { margin-bottom: 36px; --c-urgent: #3a7ca5; --c-bulge: #d9962b; --c-normal: var(--sweep); --c-difficult: #8a8f98; }
+.sim[hidden] { display: none; }
+.sim h2 { font-family: var(--display); font-weight: 600; font-size: 1.15rem; margin: 0 0 4px; }
+.sim .controls { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; margin: 12px 0; }
+.sim fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.sim legend { float: left; padding: 0; margin-right: 12px; color: var(--muted); font-size: 13px; }
+.sim select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 2px 6px; }
+.sim label { display: inline-flex; align-items: center; gap: 6px; }
+.sim svg { width: 100%; height: auto; display: block; }
+.sim svg text { font-family: var(--body); font-size: 11px; fill: var(--muted); }
+.sim svg text.hi { fill: var(--fg); font-weight: 600; }
+.slider { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: center; margin-top: 10px; }
+.slider input { width: 100%; accent-color: var(--sweep); }
+.slider output { font-variant-numeric: tabular-nums; font-weight: 500; }
+.chance { margin: 10px 0 0; min-height: 3.1em; font-weight: 500; }
 </style>
 <main>
   <h1>When each cohort is processed</h1>
   <p class="sub" id="sub">Loading the latest estimates…</p>
+  <section class="sim" id="sim" hidden aria-labelledby="sim-title">
+    <h2 id="sim-title">Cohort simulation (estimated)</h2>
+    <div class="controls">
+      <label>Your cohort <select id="sim-cohort"></select></label>
+      <fieldset>
+        <legend>Chance of being processed, if you are</legend>
+        <label><input type="radio" name="sim-group" value="urgent"> Urgent</label>
+        <label><input type="radio" name="sim-group" value="not_urgent" checked> Not urgent</label>
+        <label><input type="radio" name="sim-group" value="difficult"> Difficult</label>
+      </fieldset>
+    </div>
+    <div class="legend" id="sim-legend" aria-hidden="true"></div>
+    <svg id="sim-chart" role="img" aria-label="Estimated people still waiting in each cohort in the chosen month, split into urgent, bulge, actively processing and difficult cases."></svg>
+    <div class="slider">
+      <input type="range" id="sim-month" min="0" max="0" step="1" aria-label="Month">
+      <output id="sim-month-label" for="sim-month"></output>
+    </div>
+    <p class="chance" id="sim-chance" aria-live="polite"></p>
+    <div class="notes">
+      <p>Only each cohort's total is observed. The split into urgent, bulge, actively processing and difficult cases is <b>estimated</b> by the model, for past months too. IRCC rounds its counts to the nearest 100, so the split for a small cohort is mostly noise. The bulge is a new cohort's count above the size it settled at, so it only shows in the months before it settled. Months marked projected come from the model at today's rates.</p>
+    </div>
+  </section>
   <div class="legend" aria-hidden="true">
     <span><span class="sw" style="background:var(--wait)"></span>waiting for the sweep</span>
     <span><span class="sw" style="background:var(--sweep)"></span>sweep passing through</span>
@@ -187,5 +225,114 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
         .then(() => draw(feed));
     })
     .catch(() => { sub.textContent = "The estimates couldn't be loaded. Try reloading the page."; });
+})();
+</script>
+<script>
+// The cohort simulation: plain SVG over feed.simulation (burndown.py's
+// simulation_feed). The same data.json, so no new requests.
+(function () {
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const PARTS = [["urgent", "Urgent"], ["bulge", "Bulge"],
+                 ["normal", "Normal (actively processing)"], ["difficult", "Difficult cases"]];
+  const GROUPS = { urgent: "Urgent", not_urgent: "Not urgent", difficult: "Difficult" };
+  const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const nice = m => MONTHS[+m.slice(5) - 1] + " " + m.slice(0, 4);
+  const num = n => Math.round(n).toLocaleString("en-US");
+  const el = (name, attrs, text) => {
+    const e = document.createElementNS(NS, name);
+    Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  let sim, byCohort, cohort, group = "not_urgent", at = 0, firstProjected = 0, biggest = 1;
+
+  function chanceText(row, ahead) {
+    const c = sim.cohorts.find(x => x.cohort === cohort), label = GROUPS[group];
+    if (!row) return "No estimate for " + cohort + " in this month.";
+    if (row.kind === "historical") {
+      return "Historical month: about " + num(row.total) + " still waiting from " + cohort +
+        ". Estimated split: " + PARTS.map(([k, name]) => num(row[k]) + " " + name.toLowerCase()).join(", ") + ".";
+    }
+    const v = row.chance[group];
+    if (v === null) return label + ": no estimate.";
+    if (v === 0 && group === "not_urgent") {
+      if (c.arrives === null) return label + ": 0%, the sweep isn't expected to reach this cohort.";
+      if (ahead <= c.arrives) return label + ": 0%, the sweep hasn't reached this cohort yet.";
+      if (c.ends !== null && ahead - 1 >= c.ends) return label + ": 0%, the sweep has finished with this cohort.";
+    }
+    return label + ": " + v + "% chance of being processed in this month.";
+  }
+
+  function draw() {
+    const month = sim.months[at], svg = $("sim-chart");
+    const left = 64, right = 70, width = 860, rowH = 24, plot = width - left - right;
+    svg.setAttribute("viewBox", "0 0 " + width + " " + (sim.cohorts.length * rowH + 6));
+    svg.replaceChildren();
+    sim.cohorts.forEach((c, i) => {
+      const row = byCohort[c.cohort][month.month], sel = c.cohort === cohort, y = 4 + i * rowH;
+      svg.appendChild(el("text", { x: left - 8, y: y + 13, "text-anchor": "end", class: sel ? "hi" : "" }, c.cohort));
+      if (!row) { svg.appendChild(el("text", { x: left, y: y + 13 }, "no figure")); return; }
+      let x = left;
+      PARTS.forEach(([k, name]) => {
+        const w = row[k] / biggest * plot;
+        if (w <= 0) return;
+        const r = el("rect", { x, y, width: w, height: rowH - 6, rx: 2, style: "fill:var(--c-" + k + ")",
+                               opacity: sel ? 1 : 0.4 });
+        r.appendChild(el("title", {}, c.cohort + ", " + name + " (estimated): " + num(row[k])));
+        svg.appendChild(r);
+        x += w;
+      });
+      svg.appendChild(el("text", { x: x + 6, y: y + 13, class: sel ? "hi" : "" }, num(row.total)));
+    });
+  }
+
+  function update() {
+    const month = sim.months[at];
+    const ahead = at - firstProjected + 1;
+    $("sim-month-label").textContent = nice(month.month) + " · " + month.kind;
+    $("sim-month").setAttribute("aria-valuetext", nice(month.month) + ", " + month.kind);
+    $("sim-chance").textContent = chanceText(byCohort[cohort][month.month], ahead);
+    draw();
+  }
+
+  function setup(feed) {
+    sim = feed.simulation;
+    if (!sim || !sim.cohorts || !sim.cohorts.length) return;
+    byCohort = {};
+    sim.cohorts.forEach(c => {
+      byCohort[c.cohort] = {};
+      c.months.forEach(r => { byCohort[c.cohort][r.month] = r; biggest = Math.max(biggest, r.total); });
+    });
+    firstProjected = Math.max(0, sim.months.findIndex(m => m.kind === "projected"));
+    at = Math.min(firstProjected + 1, sim.months.length - 1);
+    cohort = byCohort[feed.cohort] ? feed.cohort : sim.cohorts[0].cohort;
+    $("sim-cohort").replaceChildren(...sim.cohorts.map(c => {
+      const o = document.createElement("option");
+      o.value = o.textContent = c.cohort;
+      o.selected = c.cohort === cohort;
+      return o;
+    }));
+    $("sim-legend").replaceChildren(...PARTS.map(([k, name]) => {
+      const s = document.createElement("span"), sw = document.createElement("span");
+      sw.className = "sw"; sw.style.background = "var(--c-" + k + ")";
+      s.append(sw, name + " (estimated)");
+      return s;
+    }));
+    const slider = $("sim-month");
+    slider.max = sim.months.length - 1;
+    slider.value = at;
+    slider.addEventListener("input", () => { at = +slider.value; update(); });
+    $("sim-cohort").addEventListener("change", e => { cohort = e.target.value; update(); });
+    document.querySelectorAll('input[name="sim-group"]').forEach(r =>
+      r.addEventListener("change", () => { if (r.checked) { group = r.value; update(); } }));
+    $("sim").hidden = false;
+    update();
+  }
+
+  fetch("data.json", { cache: "no-store" })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(setup)
+    .catch(() => {});
 })();
 </script>
