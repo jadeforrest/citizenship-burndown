@@ -65,7 +65,12 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 .sim svg { width: 100%; height: auto; display: block; }
 .sim svg text { font-family: var(--body); font-size: 11px; fill: var(--muted); }
 .sim svg text.hi { fill: var(--fg); font-weight: 600; }
-.slider { display: grid; grid-template-columns: minmax(0, 1fr) 11em; gap: 0 14px; align-items: center; margin-top: 10px; }
+.slider { display: grid; grid-template-columns: auto minmax(0, 1fr) 11em; gap: 0 14px; align-items: center; margin-top: 10px; }
+.slider .ticks { grid-column: 2; }
+.play { font: inherit; font-weight: 600; min-height: 44px; min-width: 5.5em; padding: 0 16px; border-radius: 999px;
+  border: 1.5px solid var(--sweep); background: var(--sweep); color: #fff; cursor: pointer; }
+.play[aria-pressed="true"] { background: var(--bg); color: var(--fg); }
+.play:focus-visible { outline: 2px solid var(--sweep); outline-offset: 2px; }
 .slider input { width: 100%; min-height: 44px; accent-color: var(--sweep); margin: 0; }
 .slider output { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 16px; }
 .ticks { position: relative; height: 1.2em; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -91,6 +96,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
     <div class="legend" id="sim-legend" aria-hidden="true"></div>
     <svg id="sim-chart" role="img" aria-label="Estimated people still waiting in each cohort in the chosen month, split into urgent, bulge, actively processing and difficult cases."></svg>
     <div class="slider">
+      <button type="button" class="play" id="sim-play" aria-pressed="false">▶ Play</button>
       <input type="range" id="sim-month" min="0" max="0" step="1" aria-label="Month">
       <output id="sim-month-label" for="sim-month"></output>
       <div class="ticks" id="sim-ticks" aria-hidden="true"></div>
@@ -400,7 +406,24 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
     const slider = $("sim-month");
     slider.max = sim.months.length - 1;
     slider.value = at;
-    slider.addEventListener("input", () => { at = +slider.value; update(); });
+    slider.addEventListener("input", () => { stop(); at = +slider.value; update(); });
+    // Play: from the first month, one month a second, stopping at the last.
+    let timer = null;
+    const play = $("sim-play");
+    function stop() {
+      clearInterval(timer); timer = null;
+      play.textContent = "▶ Play"; play.setAttribute("aria-pressed", "false");
+    }
+    function step() {
+      if (at >= sim.months.length - 1) { stop(); return; }
+      slider.value = ++at; update();
+    }
+    play.addEventListener("click", () => {
+      if (timer) { stop(); return; }
+      at = 0; slider.value = 0; update();
+      play.textContent = "❚❚ Pause"; play.setAttribute("aria-pressed", "true");
+      timer = setInterval(step, 1000);
+    });
     $("sim-cohort").addEventListener("change", e => { cohort = e.target.value; update(); });
     document.querySelectorAll('input[name="sim-group"]').forEach(r => {
       r.checked = r.value === group;

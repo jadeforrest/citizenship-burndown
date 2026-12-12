@@ -536,7 +536,9 @@ The feed is packed (`packed`, about a fifth of the size): per cohort,
 `counts` is one `SIM_COUNTS` list per month from `from` (null for a gap) and
 `chance`/`by` one `SIM_GROUPS` list per projected month; `--json` writes
 compact JSON (about 120 KB, up from 30 KB before the 2035 horizon and the
-later cohorts). The page defaults to 2025-07 and urgent. It has no tests:
+later cohorts). The page defaults to 2025-07 and urgent. Its Play button
+runs the slider from the first month, a month a second, and stops at the
+last (or when the slider is dragged; pressed again, it pauses). It has no tests:
 check it in a browser after changing it, with
 
 ```bash
