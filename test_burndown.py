@@ -1753,6 +1753,15 @@ class SimulationFeed(FixtureModel):
         early = {f"2025-{m:02d}": 100.0 for m in range(7, 11)}
         self.assertIsNone(b.cohort_size(early))
         self.assertEqual(b.bulge_amount(early, "2025-07"), 0.0)
+        # ...even for a month before it settled.
+        swung = {"2025-06": 5000.0, **early}
+        self.assertEqual(b.settled_from(swung), "2025-07")
+        self.assertEqual(b.bulge_amount(swung, "2025-06"), 0.0)
+        # The difficult share is capped by what's left after the urgent one.
+        parts = b.split_counts(1.6, 0, 0.5, 1)
+        self.assertEqual(parts["urgent"], 1)
+        self.assertAlmostEqual(parts["difficult"], 0.6)
+        self.assertAlmostEqual(parts["normal"], 0.0)
         # A negative count is none.
         row = b.history_row({"2025-07": -50.0}, "2025-07", b.Rates(0.1, 0.2, 5.0))
         self.assertEqual((row["total"], row["normal"]), (0.0, 0.0))
