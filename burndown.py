@@ -1638,7 +1638,7 @@ def history_row(waiting: dict[str, float], period: str, rates: Rates) -> dict:
     total = max(waiting[period], 0.0)
     return {"month": period, "kind": "historical", "total": total,
             **split_counts(total, bulge_amount(waiting, period),
-                           *group_shares(rates, False))}
+                           *group_shares(rates, False))}  # pragma: no mutate (None is as falsy as False)
 
 
 def projected_rows(last: str, rates: Rates, pos: Position, ends: float,
@@ -1678,10 +1678,11 @@ def cohort_simulation(cohorts: dict[str, list[tuple[str, float]]], name: str,
     waiting = own_cohort(cohorts, name).waiting
     rows = [history_row(waiting, p, rates) for p in sorted(waiting)]
     pos = position(cohorts, name, last)
-    arrives = ends = float("inf")
+    arrives = ends = math.inf
     if pos is not None:
         arrives = arrival_months(rates, pos)
-        ends = sweep_split(rates.background, pos, rates.pace or 0.0, rates.leftover).ends
+        # The leftover rate only moves the half-life, never `ends`.
+        ends = sweep_split(rates.background, pos, rates.pace or 0.0).ends
         rows += projected_rows(last, rates, pos, ends, arrives)
     return {"cohort": name, "arrives": finite_or_none(arrives),
             "ends": finite_or_none(ends), "months": rows}

@@ -1745,6 +1745,57 @@ class SimulationFeed(FixtureModel):
         self.assertEqual(b.sweep_hazard(rates, 0.1, 5, 2.0, 4.0), 0.0)   # sweep done
         self.assertAlmostEqual(b.sweep_hazard(rates, 0.19, 3, 2.0, 9.0), 0.1)
 
+    def test_edges_of_the_split_and_the_bulge(self):
+        # A rounded share never goes past what's left to share.
+        self.assertEqual(b.split_counts(1.5, 0, 0, 1),
+                         {"urgent": 0, "bulge": 0, "normal": 0, "difficult": 1.5})
+        # Settled, but with no count from SIZE_FROM on: no size, no bulge.
+        early = {f"2025-{m:02d}": 100.0 for m in range(7, 11)}
+        self.assertIsNone(b.cohort_size(early))
+        self.assertEqual(b.bulge_amount(early, "2025-07"), 0.0)
+        # A negative count is none.
+        row = b.history_row({"2025-07": -50.0}, "2025-07", b.Rates(0.1, 0.2, 5.0))
+        self.assertEqual((row["total"], row["normal"]), (0.0, 0.0))
+
+    def test_sweep_hazard_at_the_edges(self):
+        rates = b.Rates(0.1, 0.2, 10.0, 3)
+        self.assertEqual(b.sweep_hazard(rates, 0.19, 2, 2.0, 9.0), 0.0)  # arrives now
+        self.assertAlmostEqual(b.sweep_hazard(rates, 0.19, 3, 2.0, 4.0), 0.1)  # last month
+
+    def test_projected_rows_exactly(self):
+        pos = b.Position(0.0, 1000, 300.0)
+        rates = b.Rates(0.01, 0.1, 100.0, 4)
+        ends = b.sweep_split(0.01, pos, 100.0, 0.1).ends
+        self.assertEqual(ends, 3.0)
+        rows = b.projected_rows("2026-10", rates, pos, ends, 0.0)
+        self.assertEqual(len(rows), b.SIM_MONTHS)
+        self.assertEqual(rows[-1]["month"], "2028-10")
+        self.assertEqual([r["total"] for r in rows[:4]], [891, 784, 679, 611])
+        self.assertEqual([r["chance"]["not_urgent"] for r in rows[:5]],
+                         [10.0, 11.1, 12.5, 0.0, 0.0])
+        self.assertEqual([rows[0][p] for p in PARTS], [9, 0, 441, 441])   # STRAGGLERS is 0.5 here
+
+    def test_projected_rows_without_a_sweep_or_with_it_just_passed(self):
+        pos = b.Position(0.0, 1000, 300.0)
+        rows = b.projected_rows("2026-10", b.Rates(0.01, 0.1, None, None), pos,
+                                math.inf, math.inf)
+        self.assertEqual((rows[0]["total"], rows[-1]["total"]), (990, 786))
+        # The sweep ended inside the first month: the rest are the ones it left.
+        pos = b.Position(0.0, 1000, 0.0)
+        rates = b.Rates(0.01, 0.1, 50.0, 4)
+        rows = b.projected_rows("2026-10", rates, pos, 0.5, 0.0)
+        self.assertEqual([rows[0][p] for p in PARTS], [9, 0, 445, 446])   # not all difficult: the sweep hasn't passed
+        self.assertEqual(rows[0]["chance"]["not_urgent"], 9.1)
+        # Everything cleared in a month: nothing left, so no chance after it.
+        rows = b.projected_rows("2026-10", b.Rates(0.01, 1.0, 50.0, 4), pos, 24.0, 0.0)
+        self.assertEqual([r["total"] for r in rows[:2]], [0, 0])
+        self.assertEqual([r["chance"]["not_urgent"] for r in rows[:2]], [100.0, 0.0])
+
+    def test_no_sweep_pace_means_the_sweep_never_ends(self):
+        sim = self.feed(FIFO_COHORTS, b.Rates(0.02, 0.03, None))
+        front = self.cohort(sim, "2025-05")      # the sweep is in it, but has no pace
+        self.assertEqual((front["arrives"], front["ends"]), (None, None))
+
     def test_feed_is_json(self):
         sim = self.feed(BULGE_COHORTS)
         self.assertEqual(json.loads(json.dumps(sim, allow_nan=False)), sim)
