@@ -55,7 +55,19 @@ of what Jade calls **the bulge**: a new cohort's own count first shows about
 2,000, then swings up, sometimes 10-30x, and falls back during its first few
 months before settling (2026-03 went 2,300 -> 68,500 -> 7,400; cohorts have
 settled within about 3-7 months). It isn't steady late intake, since the
-counts come back down, and the cause isn't known. `settled_from` finds where
+counts come back down. The likely cause is a pool of files not yet assigned
+to their month, parked in one or two cohorts and then moved on: the excess
+hops between cohorts rather than being processed. In period 2026-10,
+2026-03 fell 61,100 while 2026-06 rose 49,100 and the total fell only 5,300;
+in 2026-11, 2026-06 fell 33,000 and 2026-09 rose 27,000. An outside analyst
+calls the pool "Pile B" (one month later in both labels, since they name a
+cohort and a period one month later than we do) and estimates it at
+6,000 now, down from 50,000 in mid-2026. Their model puts it in one cohort
+per month, but two or three are often inflated at once, so `bulge_amount`'s
+total runs higher (63,100 against 50,000 at the peak). Their guesses at
+unsettled cohorts' sizes aren't used. Settled cohorts since 2026-04 are
+10,000-19,000 a month against 2,000-3,000 before, which looks like a real
+rise in applications after C-3, not leftover bulge. `settled_from` finds where
 a cohort settled: the start of its first `BULGE_MONTHS` (3) steady months in a
 row, a month being `steady` if the count rose by no more than `BULGE_RISE`
 (200, two counts rounded to 100) and fell by no more than `BULGE_DROP` (15%).
