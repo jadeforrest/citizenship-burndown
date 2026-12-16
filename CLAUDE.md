@@ -501,6 +501,25 @@ Instead the desktop app's daily `citizenship-artifact` scheduled task
 (16:15, `~/.claude/scheduled-tasks/citizenship-artifact/SKILL.md`) runs
 `refresh.sh` and publishes only on `CHANGED`; it runs while the app is open.
 
+### Claude iPhone widget
+
+A second iPhone widget, "Citizenship Countdown", is a Claude-app Home and
+Lock Screen widget (private artifact
+https://claude.ai/artifact/CYSCuRaDAQnhqE46uXJspt, made from the iPhone
+widget type; sources in [widget/](widget/), built and checked with the
+`iphone-widget-builder` skill's `check.mjs`, whose generated files are
+gitignored). It shows `DEFAULT_COHORT`'s months until its 50% month, that
+month, and how it moved over the latest `TREND_PERIODS` (6) feeds.
+`--json` carries it as `target` (`target_feed`: `target_odds`, the
+`print_target` sweep row's 50/75/90% months, and `trend`, the 50% month
+recomputed on the history `truncate`d at each period; `backtest.truncate`
+is the same function). `python3 burndown.py --iphone` cuts that to the
+widget's `data.json` (`iphone_feed`, under 1 KB, stamped `at`).
+`refresh.sh` writes it to `artifact/widget-new/data.json` on CHANGED, and
+the `citizenship-artifact` task publishes that file alone to the widget
+artifact, then moves it to `artifact/widget-data.json` (both gitignored).
+The countdown moves to the next month by itself (a midnight timeline).
+
 ### Cohort simulation
 
 `estimates_feed` has a `simulation` key (`simulation_feed`), drawn by the

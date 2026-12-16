@@ -8,3 +8,15 @@ flpt_watch.launchd.log
 coverage.json
 artifact/data.json*
 reports/
+# iPhone widget: the daily refresh's pending and published data, and the
+# widget checker's generated files (widget/ keeps only its sources)
+artifact/widget-new/
+artifact/widget-data.json
+widget/*.png
+widget/index.html
+widget/preview.json
+widget/review.json
+widget/start.js
+widget/data.json
+widget/.rounds.json
+widget/kept/

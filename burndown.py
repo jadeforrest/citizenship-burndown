@@ -19,6 +19,7 @@ terminal; set BURNDOWN_WIDTH to override the detected width.
 import argparse
 import contextlib
 import csv
+import datetime
 import json
 import math
 import os
@@ -1857,7 +1858,8 @@ def estimates_feed(cohorts: dict[str, list[tuple[str, float]]],
     the time is a word). `cohort` is the one the page highlights, and
     `updated` when IRCC last updated the figures (feed_updated()).
     `simulation` is simulation_feed(), a key of its own: the rest is as it
-    was before it (None without a settled cohort).
+    was before it (None without a settled cohort). `target` is
+    target_feed() for `cohort`, for the iPhone widget.
     """
     names = settled_cohorts(cohorts)
     last = latest_period(cohorts) if cohorts else None
@@ -1869,7 +1871,76 @@ def estimates_feed(cohorts: dict[str, list[tuple[str, float]]],
                       "cells": [{"when": o.when,
                                  "chance": int(o.chance[:-1]) if o.chance else None}
                                 for o in r.split]} for r in rows],
-            "simulation": simulation_feed(cohorts, names, last) if names else None}
+            "simulation": simulation_feed(cohorts, names, last) if names else None,
+            "target": target_feed(cohorts, cohort)}
+
+
+# How many of the latest periods the widget's trend of the cohort's 50% month covers.
+TREND_PERIODS = 6
+
+
+def truncate(cohorts: dict[str, list[tuple[str, float]]], cut: str) -> dict:
+    """Every cohort's series up to and including `cut`; cohorts left empty go."""
+    kept = {c: [(p, n) for p, n in s if p <= cut] for c, s in cohorts.items()}
+    return {c: s for c, s in kept.items() if s}
+
+
+def target_odds(cohorts: dict[str, list[tuple[str, float]]],
+                cohort: str) -> list[dict] | None:
+    """
+    `cohort`'s print_target() sweep row as data: for each ESTIMATE_ODDS its
+    `chance` in whole percent and `when`, the month it's reached at the
+    latest period's rates (fmt_when: a YYYY-MM month, or "never"). None
+    when the cohort isn't settled or has no own figure for the latest
+    period, as print_fifo() then shows no estimate either.
+    """
+    names = settled_cohorts(cohorts)
+    last = latest_period(cohorts) if names else None
+    if cohort not in names or last not in own_cohort(cohorts, cohort).waiting:
+        return None
+    rates = model_rates(cohorts, names, last)
+    pos = position(cohorts, cohort, last)
+    with dates_from(last):
+        return [{"chance": round(q * 100),
+                 "when": fmt_when(months_to_chance(q, rates.background, pos,
+                                                   rates.pace or 0.0,
+                                                   rates.leftover))}
+                for q in ESTIMATE_ODDS]
+
+
+def target_feed(cohorts: dict[str, list[tuple[str, float]]],
+                cohort: str) -> dict | None:
+    """
+    The widget's headline: `cohort`'s target_odds() now, and `trend`, its
+    first (50%) month as the history stood at each of the latest
+    TREND_PERIODS periods, oldest first (`when` None where it had no
+    estimate then). None without an estimate now.
+    """
+    odds = target_odds(cohorts, cohort)
+    if odds is None:
+        return None
+    periods = sorted({p for series in cohorts.values() for p, _ in series})
+    trend = []
+    for period in periods[-TREND_PERIODS:]:
+        then = target_odds(truncate(cohorts, period), cohort)
+        trend.append({"period": period, "when": then[0]["when"] if then else None})
+    return {"cohort": cohort, "odds": odds, "trend": trend}
+
+
+def iphone_feed(feed: dict, at: str) -> dict | None:
+    """
+    The iPhone widget's data.json (under its 16 KB limit), cut from an
+    estimates_feed(): its cohort's target_feed() odds and trend, when the
+    sweep arrives (the cohort's first estimates cell), the period and
+    IRCC's `updated`, stamped `at` (ISO 8601 UTC). None without a target.
+    """
+    target = feed["target"]
+    if target is None:
+        return None
+    row = next(r for r in feed["rows"] if r["cohort"] == target["cohort"])
+    return {"at": at, "cohort": target["cohort"], "period": feed["period"],
+            "updated": feed["updated"], "odds": target["odds"],
+            "arrives": row["cells"][0], "trend": target["trend"]}
 
 
 def pooled_order_score(cohorts: dict[str, list[tuple[str, float]]],
@@ -1957,6 +2028,10 @@ def parse_args(argv) -> argparse.Namespace:
         "--json", action="store_true",
         help="the estimates table as JSON, for the shared timeline page")
     parser.add_argument(
+        "--iphone", action="store_true",
+        help="the cohort's headline estimate and trend as JSON, for the "
+             "iPhone widget")
+    parser.add_argument(
         "--durations", action="store_true",
         help="show each time as how long from the latest period (1y 5m) "
              "rather than the month (YYYY-MM) it comes to")
@@ -1964,16 +2039,22 @@ def parse_args(argv) -> argparse.Namespace:
 
 
 def main(argv=()) -> None:
-    """The report (--short: its estimates table; --json: that as data)."""
+    """
+    The report (--short: its estimates table; --json: that as data;
+    --iphone: the widget's cut of it, iphone_feed()).
+    """
     global COLOR
     args = parse_args(argv)
     COLOR = color_enabled()
     width = output_width()
     rejected: list[int] = []
     cohorts = load_cohorts(HISTORY_PATH, rejected)
-    if args.json:
-        json.dump(estimates_feed(cohorts, args.cohort, feed_updated(HISTORY_PATH)),
-                  sys.stdout, separators=(",", ":"))   # compact: the simulation is ~120 KB
+    if args.json or args.iphone:
+        feed = estimates_feed(cohorts, args.cohort, feed_updated(HISTORY_PATH))
+        if args.iphone:
+            now = datetime.datetime.now(datetime.timezone.utc)
+            feed = iphone_feed(feed, now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        json.dump(feed, sys.stdout, separators=(",", ":"))   # compact: the simulation is ~120 KB
         print()
         return
     warn_rejected(rejected, width)

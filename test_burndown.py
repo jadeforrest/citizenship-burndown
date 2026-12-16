@@ -1444,6 +1444,7 @@ class EstimatesFeed(FixtureModel):
         # The simulation is a key of its own (SimulationFeed); every other
         # key is as it was.
         self.assertIsNotNone(feed.pop("simulation"))
+        self.assertEqual(feed.pop("target"), b.target_feed(FIFO_COHORTS, "2025-06"))
         self.assertEqual(feed, {
             "version": 2, "period": "2026-10", "updated": None, "cohort": "2025-06",
             "model": {"trickle": 0.9, "leftover": 3.3, "leftover_half": 21,
@@ -1535,6 +1536,68 @@ class EstimatesFeed(FixtureModel):
         self.assertIsNone(b.estimates_feed({})["simulation"])
         early = {c: s for c, s in FIFO_COHORTS.items() if c < "2025-05"}
         self.assertEqual(b.estimates_feed(early)["rows"], [])
+
+    def test_target_is_print_targets_sweep_row(self):
+        # The widget's headline must be the report's own figures: the sweep
+        # row of "When will 2025-06 be processed?", 50/75/90%.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), b.dates_from("2026-10"):
+            b.print_fifo(FIFO_COHORTS, 117, "2025-06")
+        row = next(line for line in out.getvalue().splitlines()
+                   if line.lstrip().startswith("sweep, recent"))
+        odds = b.target_odds(FIFO_COHORTS, "2025-06")
+        self.assertEqual([o["chance"] for o in odds], [50, 75, 90])
+        self.assertEqual(row.split()[-3:], [o["when"] for o in odds])
+        self.assertIsNone(b.DATES_FROM)
+
+    def test_target_trend_is_each_period_cut_off(self):
+        target = b.target_feed(FIFO_COHORTS, "2025-06")
+        trend = target["trend"]
+        self.assertEqual([t["period"] for t in trend],
+                         ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10"])
+        self.assertEqual(trend[-1]["when"], target["odds"][0]["when"])
+        for t in trend:
+            then = b.target_odds(b.truncate(FIFO_COHORTS, t["period"]), "2025-06")
+            self.assertEqual(t["when"], then and then[0]["when"])
+        # Before 2025-06 settled there was no estimate.
+        self.assertIsNone(b.target_odds(b.truncate(FIFO_COHORTS, "2026-01"), "2025-06"))
+
+    def test_target_trend_gap_and_short_history(self):
+        # The month 2025-05 first settled: every period there is (four,
+        # under TREND_PERIODS), with no estimate before it.
+        trend = b.target_feed(b.truncate(FIFO_COHORTS, "2026-04"), "2025-05")["trend"]
+        self.assertEqual(trend, [{"period": "2026-01", "when": None},
+                                 {"period": "2026-02", "when": None},
+                                 {"period": "2026-03", "when": None},
+                                 {"period": "2026-04", "when": "2026-05"}])
+
+    def test_target_absent(self):
+        self.assertIsNone(b.target_feed({}, "2025-06"))
+        self.assertIsNone(b.target_feed(FIFO_COHORTS, "2024-01"))   # not settled
+        # The newest cohort has no own figure (nothing after it to subtract).
+        newest = max(FIFO_COHORTS)
+        self.assertIsNone(b.target_odds(FIFO_COHORTS, newest))
+        self.assertIsNone(b.estimates_feed({})["target"])
+
+    def test_iphone_feed_is_a_cut_of_the_feed(self):
+        feed = b.estimates_feed(FIFO_COHORTS, "2025-06", "October 9, 2026")
+        got = b.iphone_feed(feed, "2026-10-10T00:00:00Z")
+        self.assertEqual(got, {
+            "at": "2026-10-10T00:00:00Z", "cohort": "2025-06", "period": "2026-10",
+            "updated": "October 9, 2026", "odds": feed["target"]["odds"],
+            "arrives": {"when": "2029-01", "chance": 22},
+            "trend": feed["target"]["trend"]})
+        self.assertLess(len(json.dumps(got)), 16_000)
+        self.assertIsNone(b.iphone_feed(b.estimates_feed({}), "x"))
+
+    def test_main_iphone(self):
+        with tempfile.TemporaryDirectory() as d:
+            history = MainReport().history(d, "")
+            out = json.loads(run_main(history, ("--iphone", "2025-06")))
+        self.assertRegex(out.pop("at"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        want = b.iphone_feed(b.estimates_feed(FIFO_COHORTS, "2025-06"), "")
+        del want["at"]
+        self.assertEqual(out, want)
 
     def test_main_json(self):
         with tempfile.TemporaryDirectory() as d:

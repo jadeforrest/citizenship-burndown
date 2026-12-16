@@ -47,10 +47,7 @@ class Case(NamedTuple):
     reached: bool = False   # the sweep arrives within `horizon` at any of SHARES
 
 
-def truncate(cohorts: dict[str, list[tuple[str, float]]], cut: str) -> dict:
-    """Every cohort's series up to and including `cut`; cohorts left empty go."""
-    kept = {c: [(p, n) for p, n in s if p <= cut] for c, s in cohorts.items()}
-    return {c: s for c, s in kept.items() if s}
+truncate = b.truncate
 
 
 def cases(cohorts: dict[str, list[tuple[str, float]]], start: str) -> list[Case]:
