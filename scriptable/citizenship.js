@@ -1,5 +1,9 @@
 // Citizenship — iPhone widget for the Scriptable app.
 //
+// Runs through a Scriptable loader script, which supplies readCached(path): the file's
+// text from iCloud, or the phone's last copy of it when iCloud can't deliver it in time,
+// so the widget shows the last numbers instead of an error.
+//
 // Reads citizenship.json from Scriptable's iCloud folder, which flpt_watch.py
 // writes hourly (burndown.write_widget) once that folder exists: the 2025-07
 // cohort's report estimates (sweep arrives, sweep done, leftovers half)
@@ -14,10 +18,8 @@ const DIM = Color.dynamic(new Color("#6C6C70"), new Color("#AEAEB2"));
 
 async function load() {
   const fm = FileManager.iCloud();
-  const path = fm.joinPath(fm.documentsDirectory(), FILE);
-  if (!fm.fileExists(path)) return null;
-  await fm.downloadFileFromiCloud(path);
-  return JSON.parse(fm.readString(path));
+  const text = await readCached(fm.joinPath(fm.documentsDirectory(), FILE), fm);
+  return text === null ? null : JSON.parse(text);
 }
 
 function addText(stack, text, size, color, bold = false, minScale = 0.6) {
