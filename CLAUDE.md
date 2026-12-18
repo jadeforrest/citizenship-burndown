@@ -469,9 +469,13 @@ its duration under it.
 [scriptable/citizenship.js](scriptable/citizenship.js) draws them as columns of
 chance, date and label, each line in a fixed-height stack so the three
 kinds of line line up across the columns. The values never shrink to fit, so
-they are all one size (26pt medium, 16pt small). To install it, copy it to
-`~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/Citizenship.js`, then add
-a Scriptable widget on the iPhone and pick that script. The tests patch `burndown.WIDGET_PATH`,
+they are all one size (26pt medium, 16pt small). It's installed
+through a small Scriptable loader script named `Citizenship` that runs `citizenship.js` from an
+iCloud Drive folder reached by a Scriptable file bookmark, so deploying is a plain copy into
+that folder; macOS refuses a terminal's copy into Scriptable's own folder. The script itself
+needs nothing for this, and it still reads `citizenship.json` from Scriptable's folder
+(`documentsDirectory()`), which the launchd job can write. Then add a Scriptable widget on the
+iPhone and pick `Citizenship`. The tests patch `burndown.WIDGET_PATH`,
 so they never write to iCloud. How to change and deploy the widget:
 `~/Developer/ops/docs/iphone-widgets.md`.
 
