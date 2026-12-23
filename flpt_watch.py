@@ -16,6 +16,10 @@ snapshot.
 Usage:
     python3 flpt_watch.py            # run forever, checking hourly
     python3 flpt_watch.py --once     # check once and exit (cron/launchd)
+
+Exit codes for --once: 0 when the feed was checked (even if the history or
+widget couldn't be written, which is counted and reported here), 75 when the
+check failed and was counted here, anything else for a failure nobody counted.
 """
 
 import argparse
@@ -91,35 +95,38 @@ FAILURES_PATH = Path(__file__).with_name("flpt_failures")
 # runs in a row means N awake hours without a success: report (and notify)
 # only then, and record nothing for the blips.
 REPORT_AFTER_FAILURES = 3
+# What is counted: "check" is the fetch and anything that escapes check_once,
+# the others are the steps check_once carries on past.
+STEPS = ("check", "history", "widget")
+# --once's exit code for a check failure counted here (sysexits' EX_TEMPFAIL):
+# run_flpt_watch.sh takes it to mean "already handled, don't report it again".
+EXIT_COUNTED = 75
 
 
-def count_failure() -> int:
-    """Increment and return the consecutive --once failure count."""
+def load_failures() -> dict[str, int]:
+    """The saved counts. Raises OSError if there's a file but it can't be read."""
     try:
-        n = int(FAILURES_PATH.read_text().strip()) + 1
-    except (OSError, ValueError):
-        n = 1
-    try:
-        FAILURES_PATH.write_text(f"{n}\n")
-    except OSError:
-        pass
-    return n
+        return parse_failures(FAILURES_PATH.read_bytes())
+    except FileNotFoundError:
+        return parse_failures(b"")
 
 
-def clear_failures() -> None:
-    try:
-        FAILURES_PATH.unlink()
-    except OSError:
-        pass
+def save_failures(counts: dict[str, int]) -> None:
+    if any(counts.values()):
+        FAILURES_PATH.write_text(json.dumps(counts) + "\n")
+    else:
+        FAILURES_PATH.unlink(missing_ok=True)
 
 
 def report_failure(reason: str) -> None:
     """Record a failed --once run in error-reporting as a warning (notified,
-    throttled). Silently skipped where that CLI isn't installed."""
+    throttled). Silently skipped where that CLI isn't installed. Whoever
+    redirects the output elsewhere names that log in FLPT_LOG_PATH."""
     here = Path(__file__).resolve()
+    log = os.environ.get("FLPT_LOG_PATH") or here.parent / "flpt_watch.launchd.log"
     argv = [REPORT_ERROR, "report", "--job=flpt-watch", "--severity=warning",
             f"--reason={reason}", f"--script={here}",
-            f"--log={here.parent / 'flpt_watch.launchd.log'}"]
+            f"--log={log}"]
     try:
         subprocess.run(
             argv,
@@ -296,54 +303,149 @@ def write_widget() -> bool:
     return burndown.write_widget(HISTORY_PATH)
 
 
-def check_once(state: dict) -> dict:
-    data = fetch()
-    last_updated = section(data, "default-update").get("flpt_lastupdated")
-    people_ahead = section(data, "people-ahead").get(FIELD_KEY)
-    wait_time = section(data, "wait-times").get(FIELD_KEY)
+def error_reason(e: Exception, terse: bool = False) -> str:
+    """
+    An exception as text for a report, the same every time it recurs.
 
-    observed = datetime.now(timezone.utc)
-    now = observed.isoformat(timespec="seconds")
-    prev_last_updated = state.get("flpt_lastupdated")
+    report-error throttles by the text, so nothing that varies may get in: the
+    widget's temp file has a random name. `terse`, and any OSError naming a
+    file, give only the type and the system's own message.
+    """
+    name = type(e).__name__
+    if terse or getattr(e, "filename", None) is not None:
+        detail = getattr(e, "strerror", None)
+        return f"{name}: {detail}" if detail else name
+    return f"{name}: {e}"
 
-    changed = prev_last_updated is not None and last_updated != prev_last_updated
-    if changed:
+
+def parse_failures(text: bytes) -> dict[str, int]:
+    """
+    flpt_failures as a count per step; anything unreadable counts as 0.
+
+    Until 2026-12-23 it held a bare integer, the check count.
+    """
+    try:
+        saved = json.loads(text)
+    except ValueError:
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {"check": saved}
+    counts = {step: saved.get(step) for step in STEPS}
+    return {step: n if type(n) is int and n > 0 else 0 for step, n in counts.items()}
+
+
+def record_results(results: dict[str, str | None]) -> None:
+    """
+    Count a --once run's results, {step: failure reason or None}, and report
+    each step that has now failed REPORT_AFTER_FAILURES or more runs in a row.
+
+    A step missing from `results` wasn't reached, and keeps its count. If the
+    counts can't be kept they'd never reach the limit, so report at once.
+    """
+    counts, unsaved = {}, None
+    try:
+        before = load_failures()
+        counts = before | {step: before[step] + 1 if reason else 0
+                           for step, reason in results.items()}
+        if counts != before:
+            save_failures(counts)
+    except OSError as e:
+        unsaved = error_reason(e, terse=True)
+        print(f"failure counts not saved: {e!r}", file=sys.stderr)
+    for step, reason in results.items():
+        if reason and unsaved:
+            report_failure(f"{step} failed, and the failure count can't be saved "
+                           f"({unsaved}): {reason}")
+        elif reason and counts[step] >= REPORT_AFTER_FAILURES:
+            report_failure(f"{step} failed {REPORT_AFTER_FAILURES} or more runs "
+                           f"in a row: {reason}")
+
+
+def print_run(state: dict, prev_last_updated: str | None, written: list[dict],
+              widget: bool, errors: dict[str, Exception]) -> None:
+    """Everything about one check, a line each; errors go to stderr."""
+    now, last_updated = state["last_checked"], state["flpt_lastupdated"]
+    if prev_last_updated is not None and last_updated != prev_last_updated:
         print(f"[{now}] flpt_lastupdated changed: {prev_last_updated!r} -> {last_updated!r}")
     else:
         print(f"[{now}] flpt_lastupdated unchanged: {last_updated!r}")
+    print(f"[{now}] {FIELD_KEY} people ahead: {state['people_ahead']!r}")
+    print(f"[{now}] {FIELD_KEY} wait time:    {state['wait_time']!r}")
+    if "history" in errors:
+        print(f"[{now}] history: not recorded: {errors['history']!r}", file=sys.stderr)
+    else:
+        print(f"[{now}] history: {len(written)} row(s) appended to {HISTORY_PATH.name}")
+    if "widget" in errors:
+        print(f"[{now}] widget: not written: {errors['widget']!r}", file=sys.stderr)
+    else:
+        print(f"[{now}] widget: {'written' if widget else 'skipped'}")
 
-    print(f"[{now}] {FIELD_KEY} people ahead: {people_ahead!r}")
-    print(f"[{now}] {FIELD_KEY} wait time:    {wait_time!r}")
+
+def check_once(state: dict) -> dict[str, str]:
+    """
+    Check the feed once, updating `state` in place and saving it.
+
+    Returns the steps that failed but didn't stop the check ("history",
+    "widget"), each with its reason; {} when all is well.
+    """
+    data = fetch()
+    observed = datetime.now(timezone.utc)
+    prev_last_updated = state.get("flpt_lastupdated")
+    last_updated = section(data, "default-update").get("flpt_lastupdated")
 
     # History is compared against the file, not the state, so a failure here
-    # is retried next run on its own. It mustn't stop the state being saved,
-    # or the same update would beep and notify again every hour.
+    # is retried next run on its own. Neither it nor the widget may stop the
+    # state being saved, or the same update would beep and notify every hour.
+    errors: dict[str, Exception] = {}
+    written, widget = [], False
     try:
         written = record_history(data, observed, HISTORY_PATH)
-        print(f"[{now}] history: {len(written)} row(s) appended to {HISTORY_PATH.name}")
     except Exception as e:
-        print(f"[{now}] history: not recorded: {e!r}", file=sys.stderr)
-
-    # Like history, the widget mustn't stop the state being saved.
+        errors["history"] = e
     try:
-        print(f"[{now}] widget: {'written' if write_widget() else 'skipped'}")
+        widget = write_widget()
     except Exception as e:
-        print(f"[{now}] widget: not written: {e!r}", file=sys.stderr)
+        errors["widget"] = e
 
     state["flpt_lastupdated"] = last_updated
-    state["people_ahead"] = people_ahead
-    state["wait_time"] = wait_time
-    state["last_checked"] = now
-    save_state(state)
+    state["people_ahead"] = section(data, "people-ahead").get(FIELD_KEY)
+    state["wait_time"] = section(data, "wait-times").get(FIELD_KEY)
+    state["last_checked"] = observed.isoformat(timespec="seconds")
+    # Most runs find nothing new, so they get one line in the log. In full
+    # when there's news or a failure, including failing to save the state.
+    in_full = True
+    try:
+        save_state(state)
+        in_full = bool(errors or written or last_updated != prev_last_updated)
+    finally:
+        if in_full:
+            print_run(state, prev_last_updated, written, widget, errors)
+    if not in_full:
+        print(f"[{state['last_checked']}] unchanged: {last_updated!r}, "
+              f"people ahead: {state['people_ahead']!r}, wait: {state['wait_time']!r}, "
+              f"widget {'written' if widget else 'skipped'}")
 
     # Announce only once the state is saved, for the same reason.
-    if changed:
+    if prev_last_updated is not None and last_updated != prev_last_updated:
         beep()
         notify(
             "IRCC processing times updated",
-            f"Last updated {last_updated} · people ahead: {people_ahead} · wait: {wait_time}",
+            f"Last updated {last_updated} · people ahead: {state['people_ahead']} "
+            f"· wait: {state['wait_time']}",
         )
-    return state
+    return {step: error_reason(e, terse=True) for step, e in errors.items()}
+
+
+def run_once(state: dict) -> int:
+    """One --once run, its failures counted and reported; returns the exit code."""
+    try:
+        failed = check_once(state)
+    except Exception as e:
+        print(f"Error checking feed: {e}", file=sys.stderr)
+        record_results({"check": error_reason(e)})
+        return EXIT_COUNTED
+    record_results({step: failed.get(step) for step in STEPS})
+    return 0
 
 
 # pragma: no mutate start
@@ -360,23 +462,13 @@ def main() -> None:
     state = load_state()
 
     if args.once:
-        try:
-            check_once(state)
-        except Exception as e:
-            print(f"Error checking feed: {e}", file=sys.stderr)
-            failures = count_failure()
-            if failures >= REPORT_AFTER_FAILURES:
-                report_failure(f"check failed {failures} runs in a row: "
-                               f"{type(e).__name__}: {e}")
-            sys.exit(1)
-        clear_failures()
-        return
+        sys.exit(run_once(state))
 
     print(f"Watching {URL}")
     print(f"Checking every {CHECK_INTERVAL_SECONDS // 60} minutes. Ctrl+C to stop.\n")
     while True:
         try:
-            state = check_once(state)
+            check_once(state)  # updates state in place
         except Exception as e:
             print(f"Error checking feed: {e}", file=sys.stderr)
         try:
