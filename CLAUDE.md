@@ -389,23 +389,25 @@ dir (so `WIDGET_PATH` and `report-error` point nowhere real); and `curl`,
 `mutmut run`, which has none of that. Timeouts are 30x the measured test time
 plus 5s, generous on purpose.
 
-Baseline, cold, 2026-11-30, on that two-file list (survivor names in
+Baseline, cold, 2026-12-23 (`record_results`, `parse_failures` and
+`check_once` re-run after a test was added), on that two-file list (survivor names in
 [mutation-baseline.txt](mutation-baseline.txt); compare per file and
 survivors, never the composite):
 
 | file | score | mutants | survived |
 |---|---|---|---|
-| burndown.py | 93.9% | 2,949 | 180 |
-| flpt_watch.py | 95.0% | 319 | 16 |
+| burndown.py | 95.3% | 3,713 | 175 |
+| flpt_watch.py | 98.3% | 465 | 8 |
 
 No timeouts and no untested mutants. Many survivors are equivalent
 (`float("INF")`, an `or "XXXX"` fallback that fails to parse the same way,
 `newline=None` on macOS) or unasserted wording (`print_order`,
-`parse_args` help, `check_once`'s log lines). Real gaps worth a look:
+`parse_args` help). Real gaps worth a look:
 `position` survives `level = None` and `ahead = None` (the `first_down_to`
 chain across several cohorts behind the sweep isn't pinned), boundary
 mutants in `sweep_split` and `sweep_chance` (`<= 0` → `<= 1`, `months <=
-done` → `<`). `output_width`'s survivors are the terminal-size fallback,
+done` → `<`), and `target_odds`' guard (`or` → `and`) and its fallback for a
+missing pace (`0.0` → `1.0`). `output_width`'s survivors are the terminal-size fallback,
 which the tests can't see.
 
 When mutation-testing this repo by patching `burndown.py` in place, disable

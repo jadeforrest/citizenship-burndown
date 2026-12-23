@@ -336,6 +336,8 @@ def parse_failures(text: bytes) -> dict[str, int]:
 
     Until 2026-12-23 it held a bare integer, the check count.
     """
+    # Equivalent mutants: saved = None becomes {"check": None}, which counts as
+    # 0 like {} does, and n >= 0 below still turns a 0 into 0.
     try:
         saved = json.loads(text)
     except ValueError:
@@ -409,6 +411,8 @@ def check_once(state: dict) -> dict[str, str]:
     # is retried next run on its own. Neither it nor the widget may stop the
     # state being saved, or the same update would beep and notify every hour.
     errors: dict[str, Exception] = {}
+    # Equivalent mutant: widget = True. It keeps this value only when
+    # write_widget raised, and then print_run looks at the error instead.
     written, widget = [], False
     try:
         written = record_history(data, observed, HISTORY_PATH)

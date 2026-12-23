@@ -470,6 +470,15 @@ class Main(unittest.TestCase):
         self.reported.assert_called_once_with(
             "history failed 3 or more runs in a row: OSError")
 
+    def test_unsaved_count_reason_is_terse_for_an_error_naming_no_file(self):
+        # What a full disk raises from write(), as opposed to open().
+        with unittest.mock.patch.object(w, "save_failures",
+                                        side_effect=OSError(28, "No space left on device")):
+            self._main(lambda state: {"history": "OSError: x"})
+        self.reported.assert_called_once_with(
+            "history failed, and the failure count can't be saved "
+            "(OSError: No space left on device): OSError: x")
+
     def test_failure_is_reported_at_once_when_its_count_cannot_be_saved(self):
         full = OSError(28, "No space left on device", str(self.failures))
         with unittest.mock.patch.object(w, "save_failures", side_effect=full):

@@ -1,9 +1,7 @@
-# mutmut survivors, cold run 2026-11-30 (mutmut 3.9.0), on burndown.py + flpt_watch.py
+# mutmut survivors, cold run 2026-12-23 (mutmut 3.9.0), on burndown.py + flpt_watch.py
 # as configured in setup.cfg. Regenerate: ./mutation.sh --cold, then
 # grep survived reports/mutmut-results.txt. Compare per file, not the composite.
-burndown.x_arrival__mutmut_14
 burndown.x_arrival__mutmut_17
-burndown.x_arrival__mutmut_9
 burndown.x_arrival_months__mutmut_3
 burndown.x_arrival_months__mutmut_4
 burndown.x_arrival_months__mutmut_7
@@ -34,9 +32,9 @@ burndown.x_leftover_percent__mutmut_2
 burndown.x_leftover_prose__mutmut_11
 burndown.x_leftover_rate__mutmut_30
 burndown.x_load_cohorts__mutmut_2
-burndown.x_main__mutmut_13
-burndown.x_main__mutmut_16
-burndown.x_main__mutmut_24
+burndown.x_main__mutmut_21
+burndown.x_main__mutmut_33
+burndown.x_main__mutmut_36
 burndown.x_model_feed__mutmut_24
 burndown.x_model_feed__mutmut_33
 burndown.x_model_rates__mutmut_16
@@ -69,6 +67,14 @@ burndown.x_parse_args__mutmut_57
 burndown.x_parse_args__mutmut_58
 burndown.x_parse_args__mutmut_59
 burndown.x_parse_args__mutmut_60
+burndown.x_parse_args__mutmut_61
+burndown.x_parse_args__mutmut_64
+burndown.x_parse_args__mutmut_67
+burndown.x_parse_args__mutmut_72
+burndown.x_parse_args__mutmut_73
+burndown.x_parse_args__mutmut_74
+burndown.x_parse_args__mutmut_75
+burndown.x_parse_args__mutmut_76
 burndown.x_passed_by__mutmut_16
 burndown.x_passed_by__mutmut_21
 burndown.x_passed_by__mutmut_23
@@ -151,18 +157,11 @@ burndown.x_sweep_chance__mutmut_70
 burndown.x_sweep_left__mutmut_19
 burndown.x_sweep_level__mutmut_17
 burndown.x_sweep_level__mutmut_19
-burndown.x_sweep_split__mutmut_13
-burndown.x_sweep_split__mutmut_15
-burndown.x_sweep_split__mutmut_20
-burndown.x_sweep_split__mutmut_22
-burndown.x_sweep_split__mutmut_31
-burndown.x_sweep_split__mutmut_35
-burndown.x_sweep_split__mutmut_57
-burndown.x_sweep_split__mutmut_67
-burndown.x_sweep_split__mutmut_72
-burndown.x_sweep_split__mutmut_75
-burndown.x_sweep_split__mutmut_76
-burndown.x_sweep_split__mutmut_99
+burndown.x_sweep_split__mutmut_28
+burndown.x_sweep_split__mutmut_32
+burndown.x_sweep_split__mutmut_59
+burndown.x_target_odds__mutmut_48
+burndown.x_target_odds__mutmut_7
 burndown.x_trickle_rate__mutmut_15
 burndown.x_warn_rejected__mutmut_20
 burndown.x_warn_rejected__mutmut_23
@@ -173,27 +172,15 @@ burndown.x_wrap__mutmut_21
 burndown.x_wrap__mutmut_22
 burndown.x_wrap__mutmut_6
 burndown.x_wrap__mutmut_7
-burndown.x_write_widget__mutmut_14
 burndown.x_write_widget__mutmut_15
-burndown.x_write_widget__mutmut_16
-burndown.x_write_widget__mutmut_17
 burndown.x_write_widget__mutmut_26
 burndown.x_write_widget__mutmut_29
 burndown.x_write_widget__mutmut_30
-burndown.x_write_widget__mutmut_8
 flpt_watch.x_append_history__mutmut_7
 flpt_watch.x_append_history__mutmut_9
-flpt_watch.x_check_once__mutmut_42
-flpt_watch.x_check_once__mutmut_43
-flpt_watch.x_check_once__mutmut_44
-flpt_watch.x_check_once__mutmut_45
-flpt_watch.x_check_once__mutmut_53
-flpt_watch.x_check_once__mutmut_59
-flpt_watch.x_check_once__mutmut_60
-flpt_watch.x_check_once__mutmut_61
-flpt_watch.x_check_once__mutmut_62
-flpt_watch.x_check_once__mutmut_63
-flpt_watch.x_check_once__mutmut_64
+flpt_watch.x_check_once__mutmut_20
 flpt_watch.x_feed_period__mutmut_7
 flpt_watch.x_leading_number__mutmut_8
 flpt_watch.x_load_history__mutmut_2
+flpt_watch.x_parse_failures__mutmut_15
+flpt_watch.x_parse_failures__mutmut_3
