@@ -484,11 +484,9 @@ its output and exit code through.
 
 The watcher runs hourly under launchd as `com.jade.flpt-watch`
 (the plist is in Jade's private `ops` repo, `ops/launchd/`, symlinked into
-`~/Library/LaunchAgents/`). As of 2026-12-23 the plist still runs
-`flpt_watch.py --once` directly, logging to the gitignored
-`flpt_watch.launchd.log`, which nothing rotates; the stale alert and the
-rotated log only start once it runs `run_flpt_watch.sh`. After editing the
-plist:
+`~/Library/LaunchAgents/`), which runs `run_flpt_watch.sh`. launchd's own
+output, normally empty, goes to `~/Library/Logs/flpt-watch.launchd.log`.
+After editing the plist:
 
 ```bash
 launchctl bootout gui/$(id -u)/com.jade.flpt-watch; ~/Developer/ops/install-all.sh

@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,7 +85,18 @@ def load_state() -> dict:
 
 
 def save_state(state: dict) -> None:
-    STATE_PATH.write_text(json.dumps(state, indent=2) + "\n")
+    """Replace the state file whole or not at all: a full disk or a crash
+    partway would otherwise leave a file that every later run fails to load."""
+    fd, tmp = tempfile.mkstemp(dir=STATE_PATH.parent, prefix=f".{STATE_PATH.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(state, indent=2) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, STATE_PATH)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 # Installed by error-reporting/install.sh.

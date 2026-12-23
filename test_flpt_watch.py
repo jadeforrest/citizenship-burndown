@@ -312,6 +312,53 @@ class CheckOnce(unittest.TestCase):
             notify.assert_not_called()
 
 
+class SaveState(unittest.TestCase):
+    OLD = {"flpt_lastupdated": "August 1, 2026"}
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "s.json"
+        patcher = unittest.mock.patch.object(w, "STATE_PATH", self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_round_trips_and_leaves_only_the_state_file(self):
+        for state in (self.OLD, {}, {"wait_time": None, "people_ahead": "\u00e9 \U0001f341"}):
+            with self.subTest(state):
+                w.save_state(state)
+                self.assertEqual(w.load_state(), state)
+                self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_failure_at_any_step_keeps_the_old_state_and_no_temp_file(self):
+        w.save_state(self.OLD)
+        before = self.path.read_bytes()
+        real_fdopen = os.fdopen
+
+        def short_write(fd, mode):
+            f = real_fdopen(fd, mode)
+            real_write = f.write
+
+            def write(text):
+                real_write(text[:5])
+                raise OSError(28, "No space left on device")
+
+            wrapped = unittest.mock.MagicMock(wraps=f)
+            wrapped.__enter__.return_value = wrapped
+            wrapped.__exit__.side_effect = lambda *a: f.close()
+            wrapped.write.side_effect = write
+            return wrapped
+
+        full = OSError(28, "No space left on device")
+        for name, effect in (("fdopen", short_write), ("fsync", full), ("replace", full)):
+            with self.subTest(name), \
+                    unittest.mock.patch.object(w.os, name, side_effect=effect), \
+                    self.assertRaises(OSError):
+                w.save_state({"flpt_lastupdated": "September 3, 2026"})
+            self.assertEqual(self.path.read_bytes(), before)
+            self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+
 class Notifications(unittest.TestCase):
     def test_notify_passes_text_as_argv(self):
         # Pinned exactly: nothing in the suite runs osascript for real.
@@ -627,8 +674,11 @@ class OnceRuns(unittest.TestCase):
         folder.mkdir()
         self.saw()
         names = iter(range(100))
+        real_mkstemp = tempfile.mkstemp
 
         def mkstemp(dir, prefix):
+            if dir != folder:   # save_state's, which has room
+                return real_mkstemp(dir=dir, prefix=prefix)
             raise OSError(28, "No space left on device", f"{dir}/{prefix}{next(names)}")
 
         with unittest.mock.patch.object(burndown, "WIDGET_PATH", folder / "w.json"), \
