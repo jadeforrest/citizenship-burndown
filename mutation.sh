@@ -8,6 +8,7 @@
 # Sandbox: no mutant may reach the live feed, the real state files or iCloud.
 # The mutated copies run from reports/mutants, so __file__-relative paths
 # (flpt_state.json, flpt_history.csv, flpt_failures) resolve there, not here.
+# run_flpt_watch.sh is copied there too, for its tests (stub watcher, own HOME).
 # HOME points at an empty temp dir, so WIDGET_PATH and report-error resolve
 # under it; curl, afplay and osascript are stubbed on PATH to fail.
 set -euo pipefail
