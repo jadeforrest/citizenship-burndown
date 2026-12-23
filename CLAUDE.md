@@ -421,6 +421,7 @@ wording or layout change there means updating those expected strings too.
 ```bash
 python3 flpt_watch.py          # run forever, checking hourly
 python3 flpt_watch.py --once   # check once and exit (cron/testing)
+./run_flpt_watch.sh            # --once, as a scheduled job should run it
 ```
 
 `flpt_watch.py` fetches via `curl` (shelled out) rather than `urllib` —
@@ -447,10 +448,47 @@ normalises hand-typed months (`2026-9`, `2026/09`) and thousands separators,
 and skips rows it can't read (a period or cohort that isn't a month, a count
 that isn't a finite number >= 0), listing their line numbers above the menu.
 
+`--once` exits:
+
+| code | meaning |
+|---|---|
+| 0 | the feed was checked and the state saved, even if the history or widget couldn't be written |
+| 75 | the check failed (the fetch, or anything that escaped `check_once`, `save_state` included) and was counted (`EXIT_COUNTED`) |
+| other | nobody counted it: an import error, a corrupt `flpt_state.json` |
+
+`record_results` counts failures in a row per step in the gitignored
+`flpt_failures` (`{"check": n, "history": n, "widget": n}`, no file when all
+are 0; until 2026-12-23 it was a bare integer, still read as `check`). From
+`REPORT_AFTER_FAILURES` (3) in a row it calls `report-error` on every run,
+naming the step, or at once if the count can't be saved. A failed check never
+reached the other two, so it leaves their counts alone. `report-error`
+throttles by the reason text, so `error_reason` keeps out file paths (the
+widget's temp file has a random name). `report-error` is optional: without it
+failures are only in the log. Loop mode counts and reports nothing.
+
+An unchanged, successful run prints one line (plus the unreadable-date
+warning, if any); one with a new feed date, new history rows or a failure
+prints everything (`print_run`).
+
+[run_flpt_watch.sh](run_flpt_watch.sh) runs `--once` with `$FLPT_PYTHON` if
+set, else the first Python 3.10+ of `/opt/homebrew/bin/python3`,
+`/usr/local/bin/python3` and `python3` (launchd's own PATH finds macOS's
+3.9), and exits 1 if there's none. Where job-kit's
+`~/.local/lib/job-wrapper.sh` is installed it runs as the job `flpt-watch`:
+output goes to `~/Library/Logs/flpt-watch.log`, rotated at 2 MB and passed on
+as `FLPT_LOG_PATH` so reports name it; 0 records a success, and no success in
+12 awake hours raises a stale alert; 75 becomes `job_skip` (exit 0, no
+success recorded, no second report); anything else is passed on, so
+job-wrapper reports it. Without job-wrapper it runs the watcher and passes
+its output and exit code through.
+
 The watcher runs hourly under launchd as `com.jade.flpt-watch`
 (the plist is in Jade's private `ops` repo, `ops/launchd/`, symlinked into
-`~/Library/LaunchAgents/`), logging to the gitignored
-`flpt_watch.launchd.log`. After editing the plist:
+`~/Library/LaunchAgents/`). As of 2026-12-23 the plist still runs
+`flpt_watch.py --once` directly, logging to the gitignored
+`flpt_watch.launchd.log`, which nothing rotates; the stale alert and the
+rotated log only start once it runs `run_flpt_watch.sh`. After editing the
+plist:
 
 ```bash
 launchctl bootout gui/$(id -u)/com.jade.flpt-watch; ~/Developer/ops/install-all.sh
@@ -458,7 +496,7 @@ launchctl bootout gui/$(id -u)/com.jade.flpt-watch; ~/Developer/ops/install-all.
 
 ### iPhone widget
 
-`check_once` also calls `write_widget` (after history, before the state is saved, and like history a failure is only logged).
+`check_once` also calls `write_widget` (after history, before the state is saved, and like history a failure doesn't stop the run).
 `burndown.write_widget` writes `widget_feed(DEFAULT_COHORT)` to `WIDGET_PATH`, which is
 `citizenship.json` in Scriptable's iCloud folder, and skips the write when that folder doesn't exist.
 The feed (version 3) holds the cohort's report cells for `WIDGET_FIELDS` (arrives, sweep ends,
@@ -590,7 +628,9 @@ artifact/preview.sh    # fresh data in a temp folder, http://localhost:8000
 beeps and notifies — in that order on purpose. History is diffed against the
 CSV rather than the state, so a history failure is caught, logged to stderr
 and retried on the next run on its own; letting it escape would skip
-`save_state` and repeat the same notification every hour.
+`save_state` and repeat the same notification every hour. It updates `state`
+in place and returns the steps that failed, `{step: reason}`, which
+`run_once` passes to `record_results`.
 
 - `section` / `feed_text` — the feed is someone else's JSON, so every value
   read from it goes through these: a missing or non-object section becomes
