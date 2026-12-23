@@ -405,7 +405,7 @@ No timeouts and no untested mutants. Many survivors are equivalent
 `parse_args` help). Real gaps worth a look:
 `position` survives `level = None` and `ahead = None` (the `first_down_to`
 chain across several cohorts behind the sweep isn't pinned), boundary
-mutants in `sweep_split` and `sweep_chance` (`<= 0` → `<= 1`, `months <=
+mutants in `sweep_chance` (`<= 0` → `<= 1`, `months <=
 done` → `<`), and `target_odds`' guard (`or` → `and`) and its fallback for a
 missing pace (`0.0` → `1.0`). `output_width`'s survivors are the terminal-size fallback,
 which the tests can't see.
