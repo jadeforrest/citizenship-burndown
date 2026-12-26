@@ -288,7 +288,7 @@ report byte for byte.
 Run the tests with:
 
 ```bash
-python3 -m unittest test_burndown test_flpt_watch   # fast pass, ~0.2s
+python3 -m unittest test_burndown test_flpt_watch test_refresh   # fast pass, ~1s
 ```
 
 The full fast-pass gate (tests under branch coverage, CRAP ≤ 12 for every
@@ -535,13 +535,17 @@ its own, so the output only changes when the figures do.
 each January, and is published as a private claude.ai artifact
 (https://claude.ai/artifact/TPdW5KacHCsxiYfxPoGm3N) with the data as its
 `data.json`. [artifact/refresh.sh](artifact/refresh.sh) regenerates
-`data.json.new` and prints `CHANGED` or `UNCHANGED` against the last published
-`data.json` (both gitignored); after publishing, move `.new` over it. Only a
+`data.json.new` and prints `CHANGED`, `WIDGET` (only the iPhone widget's data
+is still waiting to be published) or `UNCHANGED` against the last published
+`data.json` (both gitignored); after publishing, move `.new` over it
+([test_refresh.py](test_refresh.py) tests it). Only a
 Claude session with the Artifact tool can publish: headless `claude -p` has
-no Artifact tool (checked 2026-11-25), so `flpt_watch.py` can't do it itself.
+no Artifact tool, by design (Claude Code's artifacts docs, "Availability";
+checked again 2026-12-26; from inside a desktop session it looks available,
+because `CLAUDE_CODE_ENTRYPOINT` is inherited), so `flpt_watch.py` can't do it itself.
 Instead the desktop app's daily `citizenship-artifact` scheduled task
 (16:15, `~/.claude/scheduled-tasks/citizenship-artifact/SKILL.md`) runs
-`refresh.sh` and publishes only on `CHANGED`; it runs while the app is open.
+`refresh.sh` and publishes only on `CHANGED` or `WIDGET`; it runs while the app is open.
 
 ### Claude iPhone widget
 
@@ -557,7 +561,8 @@ month, and how it moved over the latest `TREND_PERIODS` (6) feeds.
 recomputed on the history `truncate`d at each period; `backtest.truncate`
 is the same function). `python3 burndown.py --iphone` cuts that to the
 widget's `data.json` (`iphone_feed`, under 1 KB, stamped `at`).
-`refresh.sh` writes it to `artifact/widget-new/data.json` on CHANGED, and
+`refresh.sh` writes it to `artifact/widget-new/data.json` on CHANGED (and
+again, printing WIDGET, for as long as that file is still there), and
 the `citizenship-artifact` task publishes that file alone to the widget
 artifact, then moves it to `artifact/widget-data.json` (both gitignored).
 The countdown moves to the next month by itself (a midnight timeline).
