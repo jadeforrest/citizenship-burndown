@@ -35,7 +35,7 @@ venv="$PWD/.venv/bin"
 export HOME="$sandbox/home" PATH="$sandbox/bin:$venv:/usr/bin:/bin"
 export PYTHONDONTWRITEBYTECODE=1 NO_COLOR=1
 # mutmut exits non-zero when anything survives; still print the summary.
-"$venv/mutmut" run || true
+"$venv/mutmut" run --max-children "${KLOD_JOBS:-6}" || true
 "$venv/mutmut" results --all true > reports/mutmut-results.txt || true
 "$venv/mutmut" export-cicd-stats >/dev/null || true
 # Per-file counts: compare these and the survivor list, never the composite.
