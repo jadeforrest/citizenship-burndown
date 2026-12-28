@@ -365,7 +365,7 @@ FLPT_FUZZ_CASES=5000 python3 -m unittest test_flpt_watch.FuzzSnapshots   # ~6s
 ```
 
 Mutation testing is mutmut 3, configured in [setup.cfg](setup.cfg) and run
-only through [mutation.sh](mutation.sh) (slow pass: ~17 minutes cold, ~3.5
+only through [mutation.sh](mutation.sh) (runs nightly; ~17 minutes cold, ~3.5
 mutants a second; mutmut keeps per-function results in the gitignored
 `reports/mutants`, so a re-run after a small change only retests what
 changed, and mutmut runs each mutant against only the tests that reached
