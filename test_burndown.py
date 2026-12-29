@@ -1391,6 +1391,10 @@ class Widget(unittest.TestCase):
                          [r["detail"] for r in feed["rows"]])
         self.assertRegex(feed["rows"][1]["detail"], r"^by \d{1,2}'\d{2}$")
         self.assertEqual(set(feed["rows"][0]), {"label", "value", "detail"})
+        self.assertEqual((feed["cohort"], feed["updated"]), (target, None))
+        self.assertEqual(feed["urgent"], b.target_feed(FIFO_COHORTS, target)["urgent"])
+        self.assertEqual(b.widget_feed(FIFO_COHORTS, target, "May 1, 2026")["updated"],
+                         "May 1, 2026")
         self.assertIsNone(b.DATES_FROM)
 
     def test_widget_row(self):
@@ -1579,6 +1583,47 @@ class EstimatesFeed(FixtureModel):
         self.assertIsNone(b.target_odds(FIFO_COHORTS, newest))
         self.assertIsNone(b.estimates_feed({})["target"])
 
+    def test_urgent_odds_end_when_the_sweep_arrives(self):
+        got = b.urgent_odds(FIFO_COHORTS, "2025-06")
+        last, rates, pos = b.target_model(FIFO_COHORTS, "2025-06")
+        arrive = b.arrival(rates.background, pos, rates.pace)
+        # Everyone urgent has gone by the arrival the estimates table shows,
+        # and they are the share it says has gone by then.
+        self.assertEqual((got["all"], got["share"]), ("2029-01", 22))
+        # By `half`, half that share has gone.
+        half = b.month_index(got["half"]) - b.month_index(last)
+        gone = [1 - (1 - rates.background) ** m for m in (half - 0.5, half + 0.5, arrive)]
+        self.assertLessEqual(gone[0], gone[2] / 2)
+        self.assertGreaterEqual(gone[1], gone[2] / 2)
+
+    def test_urgent_trend_is_each_periods_own_estimate(self):
+        urgent = b.target_feed(FIFO_COHORTS, "2025-06")["urgent"]
+        self.assertEqual(len(urgent["trend"]), b.TREND_PERIODS)
+        for t in urgent["trend"]:
+            then = b.urgent_odds(b.truncate(FIFO_COHORTS, t["period"]), "2025-06") or {}
+            self.assertEqual((t["half"], t["all"]), (then.get("half"), then.get("all")))
+        self.assertEqual((urgent["trend"][-1]["half"], urgent["trend"][-1]["all"]),
+                         (urgent["half"], urgent["all"]))
+
+    def test_scriptable_feed_carries_the_urgent(self):
+        self.assertEqual(b.widget_feed(FIFO_COHORTS, "2025-06")["urgent"]["half"],
+                         b.urgent_odds(FIFO_COHORTS, "2025-06")["half"])
+
+    def test_urgent_odds_edges(self):
+        self.assertIsNone(b.urgent_odds({}, "2025-06"))
+        pos = b.Position(1000, 1000, 800)
+        def odds(background, pace, pos=pos):
+            rates = b.Rates(background, 0.1, pace)
+            with unittest.mock.patch.object(b, "target_model", return_value=("2026-10", rates, pos)):
+                return b.urgent_odds({}, "2025-06")
+        # No sweep: all urgent, half of them after ln 2 / -ln 0.9 = 6.6 months.
+        for pace in (None, 0.0):
+            self.assertEqual(odds(0.1, pace),
+                             {"share": 100, "half": "2027-05", "all": "never"})
+        self.assertIsNone(odds(0.0, 100))                             # no trickle
+        self.assertIsNone(odds(1.0, 100))
+        self.assertIsNone(odds(0.1, 100, b.Position(0, 1000, 800)))   # in the sweep
+
     def test_iphone_feed_is_a_cut_of_the_feed(self):
         feed = b.estimates_feed(FIFO_COHORTS, "2025-06", "October 9, 2026")
         got = b.iphone_feed(feed, "2026-10-10T00:00:00Z")
@@ -1586,7 +1631,7 @@ class EstimatesFeed(FixtureModel):
             "at": "2026-10-10T00:00:00Z", "cohort": "2025-06", "period": "2026-10",
             "updated": "October 9, 2026", "odds": feed["target"]["odds"],
             "arrives": {"when": "2029-01", "chance": 22},
-            "trend": feed["target"]["trend"]})
+            "trend": feed["target"]["trend"], "urgent": feed["target"]["urgent"]})
         self.assertLess(len(json.dumps(got)), 16_000)
         self.assertIsNone(b.iphone_feed(b.estimates_feed({}), "x"))
 

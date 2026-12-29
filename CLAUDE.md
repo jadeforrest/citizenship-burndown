@@ -504,10 +504,13 @@ leftovers half), each (`widget_row`) a label, its value as the chance by then (`
 as `by` the month in `short_month` form (`by 4'28` for 2028-04); a time that's a word has
 that word as its value and no detail. Until 2026-11-25 it had four rows, each a date with
 its duration under it.
-[scriptable/citizenship.js](scriptable/citizenship.js) draws them as columns of
-chance, date and label, each line in a fixed-height stack so the three
-kinds of line line up across the columns. The values never shrink to fit, so
-they are all one size (26pt medium, 16pt small). It's installed
+Since 2026-12-29 it also has `cohort`, `updated` (IRCC's date) and `urgent`
+(`target_feed`'s), which are what
+[scriptable/citizenship.js](scriptable/citizenship.js) now draws: the same
+countdown as the Claude widget below, which iOS hides while the Claude app
+requires Face ID. Of the rows it reads only the first, to see that the sweep
+is here. Without `urgent` it falls back to its last good copy, then to the
+`SNAPSHOT` in the script. It's installed
 through a small Scriptable loader script named `Citizenship` that runs `citizenship.js` from an
 iCloud Drive folder reached by a Scriptable file bookmark, so deploying is a plain copy into
 that folder; macOS refuses a terminal's copy into Scriptable's own folder. The script itself
@@ -554,13 +557,20 @@ Lock Screen widget (private artifact
 https://claude.ai/artifact/CYSCuRaDAQnhqE46uXJspt, made from the iPhone
 widget type; sources in [widget/](widget/), built and checked with the
 `iphone-widget-builder` skill's `check.mjs`, whose generated files are
-gitignored). It shows `DEFAULT_COHORT`'s months until its 50% month, that
-month, and how it moved over the latest `TREND_PERIODS` (6) feeds.
-`--json` carries it as `target` (`target_feed`: `target_odds`, the
+gitignored). Since 2026-12-29 it shows only `DEFAULT_COHORT`'s urgent cases
+(those the trickle processes before the sweep arrives): the month an urgent
+case has a 50% chance of having gone by, the month they have all gone (the
+sweep's arrival, so 100%), and how both moved over the latest `TREND_PERIODS`
+(6) feeds. `target`'s `urgent` key (`urgent_odds`, with its own `trend`)
+carries them, with `share`, the percent of those waiting that are urgent: the
+50% and 100% are for someone in that share, not for the whole cohort. Fed a
+`data.json` without `urgent`, the widget works both months out from `arrives`
+and shows no trend.
+`--json` carries `target` (`target_feed`: `target_odds`, the
 `print_target` sweep row's 50/75/90% months, and `trend`, the 50% month
 recomputed on the history `truncate`d at each period; `backtest.truncate`
 is the same function). `python3 burndown.py --iphone` cuts that to the
-widget's `data.json` (`iphone_feed`, under 1 KB, stamped `at`).
+widget's `data.json` (`iphone_feed`, about 1 KB, stamped `at`).
 `refresh.sh` writes it to `artifact/widget-new/data.json` on CHANGED (and
 again, printing WIDGET, for as long as that file is still there), and
 the `citizenship-artifact` task publishes that file alone to the widget

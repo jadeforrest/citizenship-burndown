@@ -1512,14 +1512,16 @@ WIDGET_FIELDS = (("arrives", "Sweep arrives"), ("sweep ends", "Sweep done"),
 
 
 def widget_feed(cohorts: dict[str, list[tuple[str, float]]],
-                cohort: str = DEFAULT_COHORT) -> dict | None:
+                cohort: str = DEFAULT_COHORT,
+                updated: str | None = None) -> dict | None:
     """
-    `cohort`'s --summarize estimates as the widget's JSON: a title, the period
+    `cohort`'s --summarize estimates as the widgets' JSON: a title, the period
     they're from, and one row per WIDGET_FIELDS: your chance of having been
     processed by then (value; the time itself where it's a word with no
     chance, such as now or passed) and "by" its month as short_month()
-    (detail, "" with no chance). None if it isn't settled or has no figure
-    for the latest period.
+    (detail, "" with no chance). scriptable/citizenship.js draws
+    `cohort`, `updated` (IRCC's own date) and `urgent`, target_feed()'s. None
+    if the cohort isn't settled or has no figure for the latest period.
     """
     names = settled_cohorts(cohorts)
     if cohort not in names:
@@ -1528,7 +1530,10 @@ def widget_feed(cohorts: dict[str, list[tuple[str, float]]],
     cells = widget_cells(cohorts, names, last, cohort)
     if cells is None:
         return None
+    target = target_feed(cohorts, cohort)
     return {"version": 3, "title": f"Citizenship {cohort}", "period": last,
+            "cohort": cohort, "updated": updated,
+            "urgent": target and target["urgent"],
             "rows": [widget_row(label, cells[head]) for head, label in WIDGET_FIELDS]}
 
 
@@ -1885,6 +1890,44 @@ def truncate(cohorts: dict[str, list[tuple[str, float]]], cut: str) -> dict:
     return {c: s for c, s in kept.items() if s}
 
 
+def target_model(cohorts: dict[str, list[tuple[str, float]]],
+                 cohort: str) -> tuple[str, Rates, Position] | None:
+    """
+    The latest period, its model_rates() and `cohort`'s Position then. None
+    when the cohort isn't settled or has no own figure for that period.
+    """
+    names = settled_cohorts(cohorts)
+    last = latest_period(cohorts) if names else None
+    if cohort not in names or last not in own_cohort(cohorts, cohort).waiting:
+        return None
+    return last, model_rates(cohorts, names, last), position(cohorts, cohort, last)
+
+
+def urgent_odds(cohorts: dict[str, list[tuple[str, float]]],
+                cohort: str) -> dict | None:
+    """
+    When `cohort`'s urgent (group_shares(): those the trickle processes
+    before the sweep arrives) go: `share`, the whole percent of those still
+    waiting that are urgent; `half`, the month an urgent case has a 50%
+    chance of having gone by; and `all`, the month they have all gone, which
+    is the sweep's arrival ("never" without one). None with no target_model(),
+    no trickle, or once the sweep is in the cohort.
+    """
+    model = target_model(cohorts, cohort)
+    if model is None:
+        return None
+    last, rates, pos = model
+    trickle = unit(rates.background)
+    arrive = sweep_phases(trickle, pos, rates.pace or 0.0).arrive
+    if not 0 < trickle < 1 or arrive <= 0:
+        return None
+    share = 1 - (1 - trickle) ** arrive
+    with dates_from(last):
+        return {"share": round(share * 100),
+                "half": fmt_when(math.log(1 - share / 2) / math.log(1 - trickle)),
+                "all": fmt_when(arrive)}
+
+
 def target_odds(cohorts: dict[str, list[tuple[str, float]]],
                 cohort: str) -> list[dict] | None:
     """
@@ -1894,12 +1937,10 @@ def target_odds(cohorts: dict[str, list[tuple[str, float]]],
     when the cohort isn't settled or has no own figure for the latest
     period, as print_fifo() then shows no estimate either.
     """
-    names = settled_cohorts(cohorts)
-    last = latest_period(cohorts) if names else None
-    if cohort not in names or last not in own_cohort(cohorts, cohort).waiting:
+    model = target_model(cohorts, cohort)
+    if model is None:
         return None
-    rates = model_rates(cohorts, names, last)
-    pos = position(cohorts, cohort, last)
+    last, rates, pos = model
     with dates_from(last):
         return [{"chance": round(q * 100),
                  "when": fmt_when(months_to_chance(q, rates.background, pos,
@@ -1914,23 +1955,30 @@ def target_feed(cohorts: dict[str, list[tuple[str, float]]],
     The widget's headline: `cohort`'s target_odds() now, and `trend`, its
     first (50%) month as the history stood at each of the latest
     TREND_PERIODS periods, oldest first (`when` None where it had no
-    estimate then). None without an estimate now.
+    estimate then). `urgent` is its urgent_odds() now, with a `trend` of
+    their `half` and `all` over the same periods (None once the sweep is in
+    the cohort). None without an estimate now.
     """
     odds = target_odds(cohorts, cohort)
     if odds is None:
         return None
     periods = sorted({p for series in cohorts.values() for p, _ in series})
-    trend = []
+    trend, urgent_trend = [], []
     for period in periods[-TREND_PERIODS:]:
-        then = target_odds(truncate(cohorts, period), cohort)
+        past = truncate(cohorts, period)
+        then = target_odds(past, cohort)
         trend.append({"period": period, "when": then[0]["when"] if then else None})
-    return {"cohort": cohort, "odds": odds, "trend": trend}
+        went = urgent_odds(past, cohort) or {}
+        urgent_trend.append({"period": period, "half": went.get("half"),
+                             "all": went.get("all")})
+    urgent = urgent_odds(cohorts, cohort)
+    return {"cohort": cohort, "odds": odds, "trend": trend,
+            "urgent": urgent and {**urgent, "trend": urgent_trend}}
 
 
 def iphone_feed(feed: dict, at: str) -> dict | None:
     """
-    The iPhone widget's data.json (under its 16 KB limit), cut from an
-    estimates_feed(): its cohort's target_feed() odds and trend, when the
+    The iPhone widget's data.json (under its 16 KB limit), cut from     estimates_feed(): its cohort's target_feed() odds, trend and urgent, when the
     sweep arrives (the cohort's first estimates cell), the period and
     IRCC's `updated`, stamped `at` (ISO 8601 UTC). None without a target.
     """
@@ -1940,7 +1988,8 @@ def iphone_feed(feed: dict, at: str) -> dict | None:
     row = next(r for r in feed["rows"] if r["cohort"] == target["cohort"])
     return {"at": at, "cohort": target["cohort"], "period": feed["period"],
             "updated": feed["updated"], "odds": target["odds"],
-            "arrives": row["cells"][0], "trend": target["trend"]}
+            "arrives": row["cells"][0], "trend": target["trend"],
+            "urgent": target["urgent"]}
 
 
 def pooled_order_score(cohorts: dict[str, list[tuple[str, float]]],
@@ -1988,7 +2037,7 @@ def write_widget(history: Path = HISTORY_PATH, path: Path | None = None,
     doesn't exist (Scriptable isn't set up) or there's no feed.
     """
     path = path or WIDGET_PATH
-    feed = widget_feed(load_cohorts(history), cohort)
+    feed = widget_feed(load_cohorts(history), cohort, feed_updated(history))
     if feed is None or not path.parent.is_dir():
         return False
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
