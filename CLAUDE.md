@@ -504,10 +504,13 @@ leftovers half), each (`widget_row`) a label, its value as the chance by then (`
 as `by` the month in `short_month` form (`by 4'28` for 2028-04); a time that's a word has
 that word as its value and no detail. Until 2026-11-25 it had four rows, each a date with
 its duration under it.
-[scriptable/citizenship.js](scriptable/citizenship.js) draws them as columns of
-chance, date and label, each line in a fixed-height stack so the three
-kinds of line line up across the columns. The values never shrink to fit, so
-they are all one size (26pt medium, 16pt small). It's installed
+Since 2026-12-29 it also has `cohort`, `updated` (IRCC's date) and `urgent`
+(`target_feed`'s), which are what
+[scriptable/citizenship.js](scriptable/citizenship.js) now draws: the same
+countdown as the Claude widget below, which iOS hides while the Claude app
+requires Face ID. Of the rows it reads only the first, to see that the sweep
+is here. Without `urgent` it falls back to its last good copy, then to the
+`SNAPSHOT` in the script. It's installed
 through a small Scriptable loader script named `Citizenship` that runs `citizenship.js` from an
 iCloud Drive folder reached by a Scriptable file bookmark, so deploying is a plain copy into
 that folder; macOS refuses a terminal's copy into Scriptable's own folder. The script itself

@@ -1512,14 +1512,16 @@ WIDGET_FIELDS = (("arrives", "Sweep arrives"), ("sweep ends", "Sweep done"),
 
 
 def widget_feed(cohorts: dict[str, list[tuple[str, float]]],
-                cohort: str = DEFAULT_COHORT) -> dict | None:
+                cohort: str = DEFAULT_COHORT,
+                updated: str | None = None) -> dict | None:
     """
-    `cohort`'s --summarize estimates as the widget's JSON: a title, the period
+    `cohort`'s --summarize estimates as the widgets' JSON: a title, the period
     they're from, and one row per WIDGET_FIELDS: your chance of having been
     processed by then (value; the time itself where it's a word with no
     chance, such as now or passed) and "by" its month as short_month()
-    (detail, "" with no chance). None if it isn't settled or has no figure
-    for the latest period.
+    (detail, "" with no chance). scriptable/citizenship.js draws
+    `cohort`, `updated` (IRCC's own date) and `urgent`, target_feed()'s. None
+    if the cohort isn't settled or has no figure for the latest period.
     """
     names = settled_cohorts(cohorts)
     if cohort not in names:
@@ -1528,7 +1530,10 @@ def widget_feed(cohorts: dict[str, list[tuple[str, float]]],
     cells = widget_cells(cohorts, names, last, cohort)
     if cells is None:
         return None
+    target = target_feed(cohorts, cohort)
     return {"version": 3, "title": f"Citizenship {cohort}", "period": last,
+            "cohort": cohort, "updated": updated,
+            "urgent": target and target["urgent"],
             "rows": [widget_row(label, cells[head]) for head, label in WIDGET_FIELDS]}
 
 
@@ -2032,7 +2037,7 @@ def write_widget(history: Path = HISTORY_PATH, path: Path | None = None,
     doesn't exist (Scriptable isn't set up) or there's no feed.
     """
     path = path or WIDGET_PATH
-    feed = widget_feed(load_cohorts(history), cohort)
+    feed = widget_feed(load_cohorts(history), cohort, feed_updated(history))
     if feed is None or not path.parent.is_dir():
         return False
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")

@@ -1391,6 +1391,10 @@ class Widget(unittest.TestCase):
                          [r["detail"] for r in feed["rows"]])
         self.assertRegex(feed["rows"][1]["detail"], r"^by \d{1,2}'\d{2}$")
         self.assertEqual(set(feed["rows"][0]), {"label", "value", "detail"})
+        self.assertEqual((feed["cohort"], feed["updated"]), (target, None))
+        self.assertEqual(feed["urgent"], b.target_feed(FIFO_COHORTS, target)["urgent"])
+        self.assertEqual(b.widget_feed(FIFO_COHORTS, target, "May 1, 2026")["updated"],
+                         "May 1, 2026")
         self.assertIsNone(b.DATES_FROM)
 
     def test_widget_row(self):
@@ -1600,6 +1604,10 @@ class EstimatesFeed(FixtureModel):
             self.assertEqual((t["half"], t["all"]), (then.get("half"), then.get("all")))
         self.assertEqual((urgent["trend"][-1]["half"], urgent["trend"][-1]["all"]),
                          (urgent["half"], urgent["all"]))
+
+    def test_scriptable_feed_carries_the_urgent(self):
+        self.assertEqual(b.widget_feed(FIFO_COHORTS, "2025-06")["urgent"]["half"],
+                         b.urgent_odds(FIFO_COHORTS, "2025-06")["half"])
 
     def test_urgent_odds_edges(self):
         self.assertIsNone(b.urgent_odds({}, "2025-06"))
