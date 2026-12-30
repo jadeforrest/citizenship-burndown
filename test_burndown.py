@@ -1441,6 +1441,16 @@ class Widget(unittest.TestCase):
             with unittest.mock.patch.object(b, "WIDGET_PATH", Path(d) / "x" / "w.json"):
                 self.assertFalse(b.write_widget(Path(d) / "h.csv", cohort=target))
 
+    def test_write_widget_carries_the_historys_last_update(self):
+        target = b.settled_cohorts(FIFO_COHORTS)[0]
+        with tempfile.TemporaryDirectory() as d:
+            history, out = Path(d) / "h.csv", Path(d) / "w.json"
+            history.write_text("period,cohort,people_ahead,flpt_lastupdated\n" + "".join(
+                f"{p},{c},{n:.0f},\"October 9, 2026\"\n"
+                for c, series in FIFO_COHORTS.items() for p, n in series))
+            self.assertTrue(b.write_widget(history, out, target))
+            self.assertEqual(json.loads(out.read_text())["updated"], "October 9, 2026")
+
 
 class EstimatesFeed(FixtureModel):
     def test_feed_is_the_short_table_as_data(self):
@@ -1583,6 +1593,19 @@ class EstimatesFeed(FixtureModel):
         self.assertIsNone(b.target_odds(FIFO_COHORTS, newest))
         self.assertIsNone(b.estimates_feed({})["target"])
 
+    def test_target_needs_both_settling_and_a_latest_figure(self):
+        # Settled, but with no figure of its own for the latest period.
+        last = b.latest_period(FIFO_COHORTS)
+        gap = {**FIFO_COHORTS, "2025-06": [(p, n) for p, n in FIFO_COHORTS["2025-06"]
+                                           if p != last]}
+        self.assertIn("2025-06", b.settled_cohorts(gap))
+        self.assertIsNone(b.target_feed(gap, "2025-06"))
+        # A figure for the latest period, but still bulging.
+        self.assertIn(b.latest_period(LATER_COHORTS),
+                      b.own_cohort(LATER_COHORTS, "2025-06").waiting)
+        self.assertNotIn("2025-06", b.settled_cohorts(LATER_COHORTS))
+        self.assertIsNone(b.target_feed(LATER_COHORTS, "2025-06"))
+
     def test_urgent_odds_end_when_the_sweep_arrives(self):
         got = b.urgent_odds(FIFO_COHORTS, "2025-06")
         last, rates, pos = b.target_model(FIFO_COHORTS, "2025-06")
@@ -1623,6 +1646,17 @@ class EstimatesFeed(FixtureModel):
         self.assertIsNone(odds(0.0, 100))                             # no trickle
         self.assertIsNone(odds(1.0, 100))
         self.assertIsNone(odds(0.1, 100, b.Position(0, 1000, 800)))   # in the sweep
+        # A trickle that takes everyone in a month leaves no odds, sweep or not.
+        for pace in (None, 0.0, 100):
+            self.assertIsNone(odds(1.0, pace))
+        # Until the sweep is in the cohort there are odds, even when it
+        # arrives within the month.
+        for work in (1, 25, 50, 100):
+            near = b.Position(work, 1000, 800)
+            got = odds(0.1, 100, near)
+            self.assertIsNotNone(got)
+            with b.dates_from("2026-10"):
+                self.assertEqual(got["all"], b.fmt_when(b.arrival(0.1, near, 100)))
 
     def test_iphone_feed_is_a_cut_of_the_feed(self):
         feed = b.estimates_feed(FIFO_COHORTS, "2025-06", "October 9, 2026")
