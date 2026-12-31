@@ -1680,27 +1680,111 @@ def sweep_hazard(rates: Rates, hazard: float, month: int,
     return unit((hazard - trickle) / (1 - trickle))
 
 
+def has_urgent(trickle: float, arrive: float) -> bool:
+    """Whether the trickle has anyone to process before the sweep arrives."""
+    return 0 < trickle < 1 and arrive > 0
+
+
+def urgent_hazard(trickle: float, month: int, arrive: float) -> float:
+    """
+    The chance the trickle processes an urgent case still waiting in `month`
+    (1 = the next). Urgent are only those it processes before the sweep
+    arrives at `arrive`, so the chance climbs to 1 as the sweep gets there;
+    it's the trickle itself if the sweep never does.
+    """
+    if month > arrive:
+        return 1.0
+    # Of those left at the month's start, all go by `arrive`, a trickle's worth now.
+    return unit(trickle / -math.expm1((arrive - month + 1) * math.log1p(-trickle)))
+
+
 def group_hazards(rates: Rates, month: int, phases: Phases,
                   hazard: float) -> dict[str, float | None]:
     """
     The chance of being processed in projected `month` (1 = the next) for
     someone still waiting in each group, given the overall `hazard`. Before
-    the sweep arrives only the urgent are (the trickle); while it's in the
-    cohort the urgent go at the overall rate and the not urgent at the
-    sweep's (sweep_hazard()); once it has finished, whoever is still waiting
-    is a leftover and goes at the leftover rate. None where the model has no
+    the sweep arrives only the urgent are (urgent_hazard(), so they're all gone
+    as it gets there); while it's in the cohort the not urgent go at the
+    sweep's rate (sweep_hazard()); once it has finished, whoever is still
+    waiting is a leftover and goes at the leftover rate. A cohort the sweep
+    has already reached has no urgent cases left by that definition, so there
+    the urgent go at the overall rate, then the leftovers'. None where the model has no
     basis: no sweep pace (not urgent), or no measured leftover rate
     (difficult).
     """
     done = month - 1 >= phases.ends
     leftover = unit(rates.leftover)
-    urgent = (leftover if done else
-              unit(rates.background) if month <= phases.arrive else hazard)
+    trickle = unit(rates.background)
+    if has_urgent(trickle, phases.arrive):
+        urgent = urgent_hazard(trickle, month, phases.arrive)
+    else:
+        urgent = leftover if done else hazard
     not_urgent = None if rates.pace is None else (
         leftover if done else
         sweep_hazard(rates, hazard, month, phases.arrive, phases.ends))
     difficult = None if rates.leftover_months is None else leftover if done else 0.0
     return {"urgent": urgent, "not_urgent": not_urgent, "difficult": difficult}
+
+
+def urgent_half(trickle: float, arrive: float) -> tuple[float, float]:
+    """
+    The share of those waiting who are urgent (the trickle processes them
+    before the sweep arrives) and the months until half of those have gone.
+    """
+    share = -math.expm1(arrive * math.log1p(-trickle))
+    return share, math.log1p(-share / 2) / math.log1p(-trickle)
+
+
+def leftover_time(chance: float, ends: float, cap: float, leftover: float) -> float:
+    """
+    Months until `chance` of having been processed, for someone who had `cap`
+    of it when the sweep ended and clears at `leftover` a month from then on.
+    """
+    if chance <= cap or leftover >= 1:
+        return ends
+    if leftover <= 0:
+        return math.inf
+    return ends + math.log((1 - chance) / (1 - cap)) / math.log1p(-leftover)
+
+
+# The page's two headline chances per group; an urgent case's second is 100%.
+GROUP_ODDS = (0.5, 0.9)
+
+
+def group_times(rates: Rates, pos: Position) -> dict[str, list[tuple[float, float]] | None]:
+    """
+    Per SIM_GROUPS group, the (chance, months until it) pairs the page leads
+    with, on the same model as group_hazards(). Urgent: half of them gone,
+    then all of them, as the sweep arrives; GROUP_ODDS of the overall chance
+    where it already has or never does. The others: GROUP_ODDS. None where
+    the model has no basis, as in group_hazards().
+    """
+    trickle, leftover, pace = unit(rates.background), unit(rates.leftover), rates.pace or 0.0
+    phases = sweep_phases(trickle, pos, pace)
+    if has_urgent(trickle, phases.arrive) and math.isfinite(phases.arrive):
+        urgent = [(0.5, urgent_half(trickle, phases.arrive)[1]), (1.0, phases.arrive)]
+    else:
+        urgent = [(q, months_to_chance(q, trickle, pos, pace, rates.leftover))
+                  for q in GROUP_ODDS]
+
+    def not_urgent(q: float) -> float:
+        if q <= phases.cap:
+            return phases.arrive + q * phases.there / pace
+        return leftover_time(q, phases.ends, phases.cap, leftover)
+
+    return {"urgent": urgent,
+            "not_urgent": None if rates.pace is None else
+            [(q, not_urgent(q)) for q in GROUP_ODDS],
+            "difficult": None if rates.leftover_months is None else
+            [(q, leftover_time(q, phases.ends, 0.0, leftover)) for q in GROUP_ODDS]}
+
+
+def group_odds(last: str, rates: Rates, pos: Position) -> dict[str, list[dict] | None]:
+    """group_times() for the feed: `chance` in whole percent, `when` by fmt_when()."""
+    with dates_from(last):
+        return {group: times and [{"chance": round(q * 100), "when": fmt_when(m)}
+                                  for q, m in times]
+                for group, times in group_times(rates, pos).items()}
 
 
 def history_row(waiting: dict[str, float], period: str, last: str,
@@ -1756,18 +1840,20 @@ def cohort_simulation(cohorts: dict[str, list[tuple[str, float]]], name: str,
     with a Position in `last`, the projection. `arrives` and `ends` are the
     months until the sweep reaches and leaves it (None: never); `settled`
     is False for a cohort still bulging, whose latest count is taken as its
-    size (bulge_amount()).
+    size (bulge_amount()). `odds` is group_odds(), None without a Position.
     """
     waiting = own_cohort(cohorts, name).waiting
     rows = [history_row(waiting, p, last, rates, pos) for p in sorted(waiting)]
     arrives = ends = math.inf
+    odds = None
     if pos is not None:
+        odds = group_odds(last, rates, pos)
         # The leftover rate only moves the half-life, never `ends`.
         phases = sweep_phases(rates.background, pos, rates.pace or 0.0)
         arrives, ends = phases.arrive, phases.ends
         rows += projected_rows(last, rates, pos)
     return {"cohort": name, "settled": settled_from(waiting) is not None, "arrives": finite_or_none(arrives),
-            "ends": finite_or_none(ends), "months": rows}
+            "ends": finite_or_none(ends), "odds": odds, "months": rows}
 
 
 def later_cohorts(cohorts: dict[str, list[tuple[str, float]]],
@@ -1813,7 +1899,8 @@ def simulation_feed(cohorts: dict[str, list[tuple[str, float]]], names: list[str
     up to it. Only the total is observed; the split is modelled. Projected
     months also give, in percent, each group's (urgent, not_urgent,
     difficult) `chance` of being processed in that month and `by` the end
-    of it, null where the model has no basis.
+    of it, null where the model has no basis. Each cohort's `odds` has the
+    months the page leads with (group_odds()).
     """
     rates = rates or model_rates(cohorts, names, last)
     later = later_cohorts(cohorts, names)
@@ -1844,7 +1931,7 @@ def packed(sim: dict) -> dict:
     start = min(rows)
     span = range(month_index(start), month_index(max(rows)) + 1)
     projected = [r for r in sim["months"] if r["kind"] == "projected"]
-    return {**{k: sim[k] for k in ("cohort", "settled", "arrives", "ends")},
+    return {**{k: sim[k] for k in ("cohort", "settled", "arrives", "ends", "odds")},
             "from": start,
             "counts": [[compact(rows[m][k]) for k in SIM_COUNTS] if m in rows else None
                        for m in map(month_label, span)],
@@ -1919,12 +2006,12 @@ def urgent_odds(cohorts: dict[str, list[tuple[str, float]]],
     last, rates, pos = model
     trickle = unit(rates.background)
     arrive = sweep_phases(trickle, pos, rates.pace or 0.0).arrive
-    if not 0 < trickle < 1 or arrive <= 0:
+    if not has_urgent(trickle, arrive):
         return None
-    share = 1 - (1 - trickle) ** arrive
+    share, half = urgent_half(trickle, arrive)
     with dates_from(last):
         return {"share": round(share * 100),
-                "half": fmt_when(math.log(1 - share / 2) / math.log(1 - trickle)),
+                "half": fmt_when(half),
                 "all": fmt_when(arrive)}
 
 

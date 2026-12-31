@@ -75,8 +75,16 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 .slider output { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 16px; }
 .ticks { position: relative; height: 1.2em; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ticks span { position: absolute; transform: translateX(-50%); }
+/* The picked cohort and case's two dates: the even-odds one leads. */
+.odds { margin: 0 0 18px; }
+.odds h3 { font-weight: 500; font-size: 14px; color: var(--muted); margin: 0 0 6px; }
+.odds dl { display: flex; flex-wrap: wrap; gap: 10px 40px; align-items: baseline; margin: 0; }
+.odds dl > div { display: flex; flex-direction: column; }
+.odds dt { font-size: 14px; }
+.odds dd { margin: 0; font-family: var(--display); font-weight: 600; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.odds dl > div:first-child dd { font-size: 1.9rem; line-height: 1.2; }
 .chance { margin: 10px 0 0; min-height: 3.1em; font-weight: 500; font-size: 16px; }
-.chance b { font-size: 1.25em; color: var(--sweep); }
+.chance b { font-weight: 600; }
 .split { margin: 4px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 </style>
 <main>
@@ -93,6 +101,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
         <label><input type="radio" name="sim-group" value="difficult"> Difficult</label>
       </fieldset>
     </div>
+    <div class="odds" id="sim-odds" aria-live="polite"></div>
     <div class="legend" id="sim-legend" aria-hidden="true"></div>
     <svg id="sim-chart" role="img" aria-label="Estimated people still waiting in each cohort in the chosen month, split into urgent, bulge, actively processing and difficult cases."></svg>
     <div class="slider">
@@ -105,7 +114,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
     <p class="split" id="sim-split"></p>
     <div class="notes">
       <p>Only each cohort's total is observed. The split is <b>estimated</b> by the model, for past months too: <b>urgent</b> are those the trickle will process before the sweep reaches the cohort, so they run out as it gets there; <b>normal</b> are those the sweep will process; <b>difficult</b> are those it will pass over, who are processed at the leftover rate once it has. The <b>bulge</b> is a new cohort's count above the size it settled at, so it only shows in the months before it settled. IRCC rounds its counts to the nearest 100, so the split for a small cohort is mostly noise.</p>
-      <p>The chance above is of having been processed by the end of the month on the slider, counting from now: an urgent case goes at the trickle's rate until the sweep arrives, then with it; a not urgent case waits for the sweep; a difficult one waits for the sweep to finish. Anyone still waiting after the sweep is a leftover. Months marked projected come from the model at today's rates. Cohorts marked * are still settling: they're drawn at their latest count, which may still fall a long way, so treat them as rough.</p>
+      <p>The chance above is of having been processed by the end of the month on the slider, counting from now. Urgent here means one of those the trickle gets to before the sweep arrives, which is why it reaches 100% then; a case marked urgent that the trickle misses waits for the sweep like a not urgent one. Where the sweep has already arrived, an urgent case goes with it. A not urgent case waits for the sweep; a difficult one waits for the sweep to finish. Anyone still waiting after the sweep is a leftover. Months marked projected come from the model at today's rates. Cohorts marked * are still settling: they're drawn at their latest count, which may still fall a long way, so treat them as rough.</p>
     </div>
   </section>
   <div class="legend" aria-hidden="true">
@@ -317,7 +326,24 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
     const v = row.chance[group], by = row.by[group];
     if (v === null) return [name + ": no estimate (the model has nothing to base it on)."];
     return [name + ": ", by + "%", " chance of having been processed by the end of " +
-      nice(row.month) + " (" + v + "% in that month). " + phaseText(c, ahead)];
+      nice(row.month) + (by < 100 ? " (" + v + "% in that month if you're still waiting). " : ". ") + phaseText(c, ahead)];
+  }
+
+  // When the picked case has a 50% chance of having been processed, then the
+  // later one (100% for urgent cases still ahead of the sweep, otherwise 90%).
+  function drawOdds() {
+    const c = info[cohort], odds = c.odds && c.odds[group], box = $("sim-odds");
+    const make = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+    if (!odds) { box.replaceChildren(); return; }
+    const list = document.createElement("dl");
+    odds.forEach(o => {
+      const item = document.createElement("div"), dated = /^\d{4}-\d{2}$/.test(o.when);
+      item.append(make("dt", o.chance + "% chance you're processed" + (dated ? " by" : "")),
+                  make("dd", dated ? nice(o.when) : o.when));
+      list.append(item);
+    });
+    box.replaceChildren(make("h3", GROUPS[group] + " case, " + cohort + " cohort (estimated" +
+                                   (c.settled ? ")" : ", rough: still settling)")), list);
   }
 
   function splitText(row) {
@@ -424,13 +450,14 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
       play.textContent = "❚❚ Pause"; play.setAttribute("aria-pressed", "true");
       timer = setInterval(step, 1000);
     });
-    $("sim-cohort").addEventListener("change", e => { cohort = e.target.value; update(); });
+    $("sim-cohort").addEventListener("change", e => { cohort = e.target.value; drawOdds(); update(); });
     document.querySelectorAll('input[name="sim-group"]').forEach(r => {
       r.checked = r.value === group;
-      r.addEventListener("change", () => { if (r.checked) { group = r.value; update(); } });
+      r.addEventListener("change", () => { if (r.checked) { group = r.value; drawOdds(); update(); } });
     });
     ticks();
     $("sim").hidden = false;
+    drawOdds();
     update();
   }
 

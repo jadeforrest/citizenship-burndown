@@ -1893,8 +1893,14 @@ class SimulationFeed(FixtureModel):
         behind = self.cohort(sim, "2025-07")
         self.assertGreater(behind["arrives"], 24)
         rows = [r for r in unpack(sim, behind) if r["kind"] == "projected"][:24]
-        self.assertEqual({r["chance"]["urgent"] for r in rows}, {b.pct(rates.background)})
-        self.assertEqual(rows[11]["by"]["urgent"], b.pct(1 - (1 - rates.background) ** 12))
+        # (Urgent: only those it processes before the sweep arrives, so their
+        # chance is out of their share.)
+        share = 1 - (1 - rates.background) ** behind["arrives"]
+        self.assertAlmostEqual(rows[11]["by"]["urgent"],
+                               100 * (1 - (1 - rates.background) ** 12) / share, delta=0.2)
+        chances = [r["chance"]["urgent"] for r in rows]
+        self.assertEqual(chances, sorted(chances))
+        self.assertGreater(chances[0], b.pct(rates.background))
         self.assertEqual({r["chance"]["not_urgent"] for r in rows}, {0})
         self.assertEqual({r["by"]["not_urgent"] for r in rows}, {0})
 
@@ -2011,16 +2017,89 @@ class SimulationFeed(FixtureModel):
     def test_group_hazards(self):
         rates = b.Rates(0.1, 0.2, 10.0, 3)
         phases = b.Phases(2.0, 4.0, 0.5, 100.0)
-        self.assertEqual(b.group_hazards(rates, 2, phases, 0.15),
-                         {"urgent": 0.1, "not_urgent": 0.0, "difficult": 0.0})
+        first = b.group_hazards(rates, 1, phases, 0.1)
+        self.assertAlmostEqual(first["urgent"], 0.1 / 0.19)   # of the 19% who are urgent
+        self.assertEqual((first["not_urgent"], first["difficult"]), (0.0, 0.0))
+        self.assertAlmostEqual(b.group_hazards(rates, 2, phases, 0.1)["urgent"], 1.0)
         hazards = b.group_hazards(rates, 3, phases, 0.19)
-        self.assertEqual((hazards["urgent"], hazards["difficult"]), (0.19, 0.0))
+        self.assertEqual((hazards["urgent"], hazards["difficult"]), (1.0, 0.0))  # all gone
         self.assertAlmostEqual(hazards["not_urgent"], 0.1)
         self.assertAlmostEqual(b.group_hazards(rates, 4, phases, 0.19)["not_urgent"], 0.1)
         self.assertEqual(b.group_hazards(rates, 5, phases, 0.19),
-                         {"urgent": 0.2, "not_urgent": 0.2, "difficult": 0.2})
-        self.assertEqual(b.group_hazards(b.Rates(0.1, 0.1, None), 5, phases, 0.19),
-                         {"urgent": 0.1, "not_urgent": None, "difficult": None})
+                         {"urgent": 1.0, "not_urgent": 0.2, "difficult": 0.2})
+        # Already in the cohort: the overall rate, then the leftovers'.
+        here = b.Phases(0.0, 2.0, 0.5, 100.0)
+        self.assertEqual(b.group_hazards(rates, 2, here, 0.19)["urgent"], 0.19)
+        self.assertEqual(b.group_hazards(rates, 3, here, 0.19)["urgent"], 0.2)
+        # Never arriving: the trickle, and no basis for the others.
+        never = b.Phases(math.inf, math.inf, 0.0, 0.0)
+        got = b.group_hazards(b.Rates(0.1, 0.1, None), 5, never, 0.1)
+        self.assertAlmostEqual(got["urgent"], 0.1)
+        self.assertEqual((got["not_urgent"], got["difficult"]), (None, None))
+
+    def test_has_urgent(self):
+        self.assertTrue(b.has_urgent(0.01, 0.5))
+        for trickle, arrive in ((0.01, 0.0), (0.0, 5.0), (1.0, 5.0)):
+            self.assertFalse(b.has_urgent(trickle, arrive))
+
+    def test_leftover_time(self):
+        self.assertEqual(b.leftover_time(0.5, 4.0, 0.5, 0.1), 4.0)   # the sweep's end
+        self.assertEqual(b.leftover_time(0.9, 4.0, 0.5, 1.0), 4.0)
+        self.assertEqual(b.leftover_time(0.9, 4.0, 0.5, 0.0), math.inf)
+        # Half of the half it left, at 50% a month: one month on.
+        self.assertAlmostEqual(b.leftover_time(0.75, 4.0, 0.5, 0.5), 5.0)
+
+    def test_group_odds(self):
+        # The sweep arrives in 5 months, then takes 160 of 200 a month at a time.
+        pos, rates = b.Position(500.0, 200.0, 160.0), b.Rates(0.0, 0.5, 100.0, 4)
+        odds = b.group_odds("2026-10", rates, pos)
+        self.assertEqual(odds["not_urgent"], [{"chance": 50, "when": "2027-04"},
+                                              {"chance": 90, "when": "2027-06"}])
+        self.assertEqual(odds["difficult"], [{"chance": 50, "when": "2027-06"},
+                                             {"chance": 90, "when": "2027-08"}])
+        # No trickle, so no urgent: the overall chance.
+        self.assertEqual([o["chance"] for o in odds["urgent"]], [50, 90])
+        # Behind the sweep, the urgent have all gone when it arrives.
+        urgent = b.group_times(b.Rates(0.1, 0.1, 100.0, 4), pos)["urgent"]
+        self.assertEqual([q for q, _ in urgent], [0.5, 1.0])
+        self.assertEqual(urgent[1][1], b.arrival(0.1, pos, 100.0))
+        # Without a pace the trickle is all there is; without one or a
+        # measured leftover rate the others have no basis.
+        odds = b.group_odds("2026-10", b.Rates(0.5, 0.5, None), pos)
+        self.assertEqual(odds, {"urgent": [{"chance": 50, "when": "2026-11"},
+                                           {"chance": 90, "when": "2027-01"}],
+                                "not_urgent": None, "difficult": None})
+
+    def test_odds_agree_with_the_months_and_the_widget(self):
+        sim = self.feed(FIFO_COHORTS)
+        target = b.urgent_odds(FIFO_COHORTS, "2025-06")
+        self.assertEqual(self.cohort(sim, "2025-06")["odds"]["urgent"],
+                         [{"chance": 50, "when": target["half"]},
+                          {"chance": 100, "when": target["all"]}])
+
+    def test_group_times_agree_with_projected_rows(self):
+        # Property: the month a chance is reached is where the monthly `by`
+        # crosses it (within a month, since the rows mix the month the sweep ends).
+        rng = random.Random(20261230)
+        checked = 0
+        for _ in range(150):
+            waiting = rng.uniform(200, 5000)
+            pos = b.Position(rng.choice([0.0, rng.uniform(0, 8000)]), waiting,
+                             waiting * rng.uniform(0.3, 1))
+            trickle = rng.uniform(0, 0.1)
+            rates = b.Rates(trickle, rng.uniform(trickle, 0.2), rng.uniform(50, 1500), 4)
+            rows = b.projected_rows("2026-10", rates, pos)
+            for group, times in b.group_times(rates, pos).items():
+                self.assertLessEqual(times[0][1], times[1][1])
+                for chance, months in times:
+                    after, before = math.ceil(months) + 1, math.floor(months) - 1
+                    if after > len(rows):
+                        continue
+                    checked += 1
+                    self.assertGreaterEqual(rows[after - 1]["by"][group], 100 * chance - 0.1)
+                    if before > 0:
+                        self.assertLessEqual(rows[before - 1]["by"][group], 100 * chance + 0.1)
+        self.assertGreater(checked, 300)
 
     def test_split_counts(self):
         self.assertEqual(b.split_counts(1000, 0, (0.1, 0.45, 0.45)),

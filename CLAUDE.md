@@ -612,13 +612,22 @@ they're rough.
 Each projected month has `chance` and `by`, in percent, per group
 (`SIM_GROUPS`): the chance of being processed in that month and by its end,
 counting from now (`group_hazards`, compounded in `projected_rows`). Before
-the sweep arrives only the urgent go (the trickle); while it's in the cohort
-the urgent go at the overall rate and the not urgent at the sweep's
-(`sweep_hazard`), difficult not at all; once it has finished, everyone
+the sweep arrives only the urgent go, and all of them have gone when it does
+(`urgent_hazard`; until 2026-12-30 they went at the bare trickle, so the page
+gave an urgent case 24% by the month its bar emptied, and disagreed with the
+widget); while it's in the cohort the not urgent go at the sweep's rate
+(`sweep_hazard`), difficult not at all; a cohort it has already reached has no
+urgent left by that definition, so there "urgent" is the overall rate; once it has finished, everyone
 still waiting is a leftover at the leftover rate. `None` (the page says "no
 estimate") where there's no sweep pace (not urgent) or no measured leftover
 rate (difficult). Projected totals are the latest count times what
 `sweep_chance` hasn't cleared, so they never rise.
+
+Each cohort's `odds` (`group_odds`, from `group_times`) has two dates per
+group, which the page leads with above the chart: 50%, then 100% for urgent
+cases ahead of the sweep (its arrival, the same months as the widget's
+`urgent_odds`) and 90% for the rest, whose leftovers never reach 100%. They're
+closed-form, so they run past `SIM_THROUGH`.
 
 The feed is packed (`packed`, about a fifth of the size): per cohort,
 `counts` is one `SIM_COUNTS` list per month from `from` (null for a gap) and
