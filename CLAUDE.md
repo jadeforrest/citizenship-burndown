@@ -481,7 +481,10 @@ output goes to `~/Library/Logs/flpt-watch.log`, rotated at 2 MB and passed on
 as `FLPT_LOG_PATH` so reports name it; 0 records a success, and no success in
 12 awake hours raises a stale alert; 75 becomes `job_skip` (exit 0, no
 success recorded, no second report); anything else is passed on, so
-job-wrapper reports it. Without job-wrapper it runs the watcher and passes
+job-wrapper reports it. After each wrapped run it also calls
+`ops/bin/scriptable-sync.sh` (`SCRIPTABLE_SYNC` overrides it), which deploys
+`scriptable/citizenship.js` from local main when the iCloud copy differs; a
+failure there is a `job_report` warning and doesn't change the exit code. Without job-wrapper it runs the watcher and passes
 its output and exit code through.
 
 The watcher runs hourly under launchd as `com.jade.flpt-watch`

@@ -46,6 +46,14 @@ fi
 # counted (exit 75) and reports itself once there have been enough in a row.
 rc=0
 "$py" "$here/flpt_watch.py" --once >>"$LOG" 2>&1 || rc=$?
+
+# Put the iPhone script on main into iCloud Drive if it isn't there already. A failure is
+# reported on its own, so it can't hide or fail the run's real work.
+sync="${SCRIPTABLE_SYNC:-$HOME/Developer/ops/bin/scriptable-sync.sh}"
+sync_out="$("$sync" "$here" scriptable/citizenship.js Citizenship 2>&1)" ||
+  job_report warning "iPhone widget script not deployed: $sync_out"
+[ -z "$sync_out" ] || job_log "$sync_out"
+
 case "$rc" in
   0) exit 0 ;;
   75) job_skip "check failed; flpt_watch.py counts and reports it" ;;

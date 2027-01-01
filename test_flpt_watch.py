@@ -807,6 +807,8 @@ class RunScript(unittest.TestCase):
     WRAPPER = (
         'job_init() { set -Eeuo pipefail; mkdir -p "$(dirname "$2")"; '
         'echo "init $*" >> "$HOME/calls"; }\n'
+        'job_report() { echo "report $*" >> "$HOME/calls"; }\n'
+        'job_log() { echo "log $*" >> "$HOME/calls"; }\n'
         'job_skip() { echo skip >> "$HOME/calls"; exit 0; }\n')
 
     def setUp(self):
@@ -821,6 +823,13 @@ class RunScript(unittest.TestCase):
         shutil.copy(self.SCRIPT, self.script)
         (self.repo / "flpt_watch.py").write_text(self.WATCHER)
         self.log = self.home / "Library" / "Logs" / "flpt-watch.log"
+        # Stands in for ops/bin/scriptable-sync.sh; silent when the copies match.
+        self.sync = self.home.parent / "sync.sh"
+        self.stub_sync("exit 0")
+
+    def stub_sync(self, body: str) -> None:
+        self.sync.write_text(f"#!/bin/sh\n{body}\n")
+        self.sync.chmod(0o755)
 
     def install_wrapper(self) -> None:
         lib = self.home / ".local" / "lib"
@@ -830,7 +839,8 @@ class RunScript(unittest.TestCase):
     def run_script(self, stub_exit=0, **env) -> subprocess.CompletedProcess:
         """Run it from another directory with launchd's minimal environment."""
         env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-               "FLPT_PYTHON": sys.executable, "STUB_EXIT": str(stub_exit), **env}
+               "FLPT_PYTHON": sys.executable, "STUB_EXIT": str(stub_exit),
+               "SCRIPTABLE_SYNC": str(self.sync), **env}
         return subprocess.run([str(self.script)], cwd=self.home, env=env,
                               capture_output=True, text=True, timeout=60)
 
@@ -855,6 +865,29 @@ class RunScript(unittest.TestCase):
                 # Both streams, and the log named for flpt_watch.py's reports.
                 self.assertEqual(sorted(self.log.read_text().splitlines()),
                                  ["err", f"out ['--once'] {self.log}"])
+
+    def test_syncs_the_iphone_script(self):
+        self.install_wrapper()
+        self.stub_sync('echo "$@"')
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.calls()[1:],
+                         [f"log {self.repo} scriptable/citizenship.js Citizenship"])
+
+    def test_sync_failure_is_reported_and_keeps_the_exit_code(self):
+        self.install_wrapper()
+        self.stub_sync("echo no main >&2; exit 1")
+        failure = ["report warning iPhone widget script not deployed: no main", "log no main"]
+        for stub_exit, expected, skip in ((0, 0, []), (75, 0, ["skip"]), (3, 3, [])):
+            with self.subTest(stub_exit):
+                (self.home / "calls").unlink(missing_ok=True)
+                self.assertEqual(self.run_script(stub_exit).returncode, expected)
+                self.assertEqual(self.calls()[1:], failure + skip)
+
+    def test_missing_sync_script_is_reported(self):
+        self.install_wrapper()
+        self.sync.unlink()
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertIn("report warning iPhone widget script not deployed", self.calls()[1])
 
     def test_log_is_appended_to(self):
         self.install_wrapper()
