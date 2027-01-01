@@ -638,8 +638,10 @@ The feed is packed (`packed`, about a fifth of the size): per cohort,
 `chance`/`by` one `SIM_GROUPS` list per projected month; `--json` writes
 compact JSON (about 120 KB, up from 30 KB before the 2035 horizon and the
 later cohorts). The page defaults to 2025-07 and urgent. Its Play button
-runs the slider from the first month, a month a second, and stops at the
-last (or when the slider is dragged; pressed again, it pauses).
+runs the slider from the first month and stops at the last (or when the
+slider is dragged; pressed again, it pauses). The speed buttons set a month
+every 1.5 (Normal, the default), 4 (Slow) or 8 (Very slow) seconds, and can be
+changed while it plays.
 
 The page has four text sizes, the `--t-*` variables (13, 16, 20 and 28px); use
 those rather than new ones. Chart text is 13px at any width: the simulation's

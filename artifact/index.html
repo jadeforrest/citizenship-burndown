@@ -74,6 +74,7 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
   border: 1.5px solid var(--sweep); background: var(--sweep); color: #fff; cursor: pointer; }
 .play[aria-pressed="true"] { background: var(--bg); color: var(--fg); }
 .play:focus-visible { outline: 2px solid var(--sweep); outline-offset: 2px; }
+.sim .speed { margin-top: 10px; }
 .slider input { width: 100%; min-height: 44px; accent-color: var(--sweep); margin: 0; }
 .slider output { font-variant-numeric: tabular-nums; font-weight: 600; }
 .ticks { position: relative; height: 1.55em; font-size: var(--t-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -121,6 +122,13 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
       <output id="sim-month-label" for="sim-month"></output>
       <div class="ticks" id="sim-ticks" aria-hidden="true"></div>
     </div>
+    <!-- Values are milliseconds per month. -->
+    <fieldset class="seg speed">
+      <legend>Play speed</legend>
+      <label><input type="radio" name="sim-speed" value="1500" checked> Normal</label>
+      <label><input type="radio" name="sim-speed" value="4000"> Slow</label>
+      <label><input type="radio" name="sim-speed" value="8000"> Very slow</label>
+    </fieldset>
     <p class="chance" id="sim-chance" aria-live="polite"></p>
     <p class="split" id="sim-split"></p>
     <div class="notes">
@@ -449,9 +457,11 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
     slider.max = sim.months.length - 1;
     slider.value = at;
     slider.addEventListener("input", () => { stop(); at = +slider.value; update(); });
-    // Play: from the first month, one month a second, stopping at the last.
+    // Play: from the first month, a month every 1.5, 4 or 8 seconds (the speed
+    // picked, which can change while it runs), stopping at the last.
     let timer = null;
     const play = $("sim-play");
+    const run = () => { clearInterval(timer); timer = setInterval(step, +document.querySelector('input[name="sim-speed"]:checked').value); };
     function stop() {
       clearInterval(timer); timer = null;
       play.textContent = "▶ Play"; play.setAttribute("aria-pressed", "false");
@@ -464,8 +474,10 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
       if (timer) { stop(); return; }
       at = 0; slider.value = 0; update();
       play.textContent = "❚❚ Pause"; play.setAttribute("aria-pressed", "true");
-      timer = setInterval(step, 1000);
+      run();
     });
+    document.querySelectorAll('input[name="sim-speed"]').forEach(r =>
+      r.addEventListener("change", () => { if (timer) run(); }));
     $("sim-cohort").addEventListener("change", e => { cohort = e.target.value; drawOdds(); update(); });
     document.querySelectorAll('input[name="sim-group"]').forEach(r => {
       r.checked = r.value === group;
