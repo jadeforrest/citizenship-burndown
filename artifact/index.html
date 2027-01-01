@@ -11,7 +11,10 @@
   --hi-wait: #b3b1a9;
   --display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --body: "Inter", system-ui, -apple-system, sans-serif;
+  /* The whole type scale: labels and charts, text, section headings, title. */
+  --t-sm: 13px; --t-body: 16px; --t-h2: 20px; --t-h1: 28px;
 }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #141517; --fg: #ecebe7; --muted: #9a9b9d; --rule: #2b2c2f;
   --wait: #3a3b3e; --sweep: #ef4a5f; --left: rgba(239, 74, 95, 0.18);
@@ -20,29 +23,29 @@
   --bg: #141517; --fg: #ecebe7; --muted: #9a9b9d; --rule: #2b2c2f;
   --wait: #3a3b3e; --sweep: #ef4a5f; --left: rgba(239, 74, 95, 0.18);
   --hi-wait: #5c5d60; color-scheme: dark }
-body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: var(--t-body); line-height: 1.55; }
 main { max-width: 860px; margin: 0 auto; padding-block: 28px 40px;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0; text-wrap: balance; }
-.sub { color: var(--muted); margin: 4px 0 20px; font-variant-numeric: tabular-nums; }
-.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+h1 { font-family: var(--display); font-weight: 600; font-size: var(--t-h1); line-height: 1.15; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); margin: 8px 0 28px; font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: var(--t-sm); color: var(--muted); margin-bottom: 10px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { width: 12px; height: 12px; border-radius: 2px; box-sizing: border-box; }
 .chart { position: relative; height: 620px; }
-.notes { color: var(--muted); font-size: 13.5px; max-width: 65ch; margin-top: 18px; display: grid; gap: 8px; }
+.notes { color: var(--muted); max-width: 65ch; margin-top: 20px; display: grid; gap: 12px; }
 .notes p, .notes ul { margin: 0; }
-.notes ul { padding-left: 1.2em; display: grid; gap: 4px; }
+.notes ul { padding-left: 1.2em; display: grid; gap: 8px; }
 .notes b { color: var(--fg); font-weight: 600; }
 /* Figures filled from data.json's model block: they change with each IRCC update. */
 .live { color: var(--fg); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap;
   text-decoration: underline dotted var(--sweep); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
-.key { font-size: 12px; }
+.notes .key { font-size: var(--t-sm); }
 .empty { color: var(--muted); padding: 40px 0; }
 /* The cohort simulation above the timeline. */
-.sim { margin-bottom: 36px; --c-urgent: #3a7ca5; --c-bulge: #d9962b; --c-normal: var(--sweep); --c-difficult: #8a8f98; }
+.sim { margin-bottom: 48px; --c-urgent: #3a7ca5; --c-bulge: #d9962b; --c-normal: var(--sweep); --c-difficult: #8a8f98; }
 .sim[hidden] { display: none; }
-.sim h2 { font-family: var(--display); font-weight: 600; font-size: 1.15rem; margin: 0 0 4px; }
+h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line-height: 1.25; margin: 0 0 12px; }
 /* The controls: a boxed panel so they read as things to pick. */
 .sim .controls { display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; margin: 14px 0;
   padding: 14px 16px; border: 1.5px solid var(--sweep); border-radius: 10px;
@@ -50,7 +53,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 .sim .pick { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
 .sim fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sim legend { float: left; padding: 0; margin-right: 10px; font-weight: 600; }
-.sim select { font: inherit; font-size: 16px; font-weight: 600; color: var(--fg); background: var(--bg);
+.sim select { font: inherit; font-weight: 600; color: var(--fg); background: var(--bg);
   border: 1.5px solid var(--fg); border-radius: 8px; padding: 0 10px; min-height: 44px; cursor: pointer; }
 .seg label { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px;
   border: 1.5px solid var(--fg); border-radius: 999px; background: var(--bg); cursor: pointer; font-weight: 500; }
@@ -63,7 +66,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 .seg label:has(input:focus-visible), .sim select:focus-visible, .slider input:focus-visible {
   outline: 2px solid var(--sweep); outline-offset: 2px; }
 .sim svg { width: 100%; height: auto; display: block; }
-.sim svg text { font-family: var(--body); font-size: 11px; fill: var(--muted); }
+.sim svg text { font-family: var(--body); font-size: var(--t-sm); fill: var(--muted); }
 .sim svg text.hi { fill: var(--fg); font-weight: 600; }
 .slider { display: grid; grid-template-columns: auto minmax(0, 1fr) 11em; gap: 0 14px; align-items: center; margin-top: 10px; }
 .slider .ticks { grid-column: 2; }
@@ -72,20 +75,28 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 .play[aria-pressed="true"] { background: var(--bg); color: var(--fg); }
 .play:focus-visible { outline: 2px solid var(--sweep); outline-offset: 2px; }
 .slider input { width: 100%; min-height: 44px; accent-color: var(--sweep); margin: 0; }
-.slider output { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 16px; }
-.ticks { position: relative; height: 1.2em; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.slider output { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ticks { position: relative; height: 1.55em; font-size: var(--t-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ticks span { position: absolute; transform: translateX(-50%); }
 /* The picked cohort and case's two dates: the even-odds one leads. */
 .odds { margin: 0 0 18px; }
-.odds h3 { font-weight: 500; font-size: 14px; color: var(--muted); margin: 0 0 6px; }
+.odds h3 { font-weight: 600; font-size: var(--t-body); margin: 0 0 8px; }
 .odds dl { display: flex; flex-wrap: wrap; gap: 10px 40px; align-items: baseline; margin: 0; }
 .odds dl > div { display: flex; flex-direction: column; }
-.odds dt { font-size: 14px; }
-.odds dd { margin: 0; font-family: var(--display); font-weight: 600; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
-.odds dl > div:first-child dd { font-size: 1.9rem; line-height: 1.2; }
-.chance { margin: 10px 0 0; min-height: 3.1em; font-weight: 500; font-size: 16px; }
+.odds dt { font-size: var(--t-sm); color: var(--muted); }
+.odds dd { margin: 0; font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.odds dl > div:first-child dd { font-size: var(--t-h1); }
+.chance { margin: 10px 0 0; min-height: 3.1em; font-weight: 500; }
 .chance b { font-weight: 600; }
-.split { margin: 4px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.split { margin: 8px 0 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Phones: Play and the month share a line, and the slider gets the full width. */
+@media (max-width: 600px) {
+  .slider { grid-template-columns: auto minmax(0, 1fr); }
+  .slider output { grid-area: 1 / 2; }
+  .slider input { grid-area: 2 / 1 / auto / -1; }
+  .slider .ticks { grid-area: 3 / 1 / auto / -1; }
+  .chance { min-height: 6.2em; }
+}
 </style>
 <main>
   <h1>When each cohort is processed</h1>
@@ -117,6 +128,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
       <p>The chance above is of having been processed by the end of the month on the slider, counting from now. Urgent here means one of those the trickle gets to before the sweep arrives, which is why it reaches 100% then; a case marked urgent that the trickle misses waits for the sweep like a not urgent one. Where the sweep has already arrived, an urgent case goes with it. A not urgent case waits for the sweep; a difficult one waits for the sweep to finish. Anyone still waiting after the sweep is a leftover. Months marked projected come from the model at today's rates. Cohorts marked * are still settling: they're drawn at their latest count, which may still fall a long way, so treat them as rough.</p>
     </div>
   </section>
+  <h2>Timeline by cohort</h2>
   <div class="legend" aria-hidden="true">
     <span><span class="sw" style="background:var(--wait)"></span>waiting for the sweep</span>
     <span><span class="sw" style="background:var(--sweep)"></span>sweep passing through</span>
@@ -175,7 +187,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
         backgroundColor: css("--left"), borderColor: rows.map(r => pick(r, sweep, fade(sweep))),
         borderWidth: 1.5, borderSkipped: false }
     ];
-    const font = "11px Inter, system-ui, sans-serif";
+    const font = "13px Inter, system-ui, sans-serif";
     const tags = { id: "tags", afterDatasetsDraw(c) {
       const { ctx, scales: { x, y } } = c;
       ctx.save(); ctx.font = font; ctx.textBaseline = "middle";
@@ -204,7 +216,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
       type: "bar", data: { labels, datasets: ds }, plugins: [tags],
       options: {
         indexAxis: "y", responsive: true, maintainAspectRatio: false, animation: false,
-        layout: { padding: { left: 4, right: 30 } },
+        layout: { padding: { left: 4, right: 36 } },
         datasets: { bar: { barThickness: 20, borderRadius: 3, grouped: false } },
         scales: {
           x: { min: 0, max, grid: { color: rule }, border: { color: rule },
@@ -213,11 +225,11 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
                  for (let v = 12 - base % 12; v <= max; v += 12) ticks.push({ value: v });
                  s.ticks = ticks;
                },
-               ticks: { color: muted, autoSkip: true, font: { family: "Inter" },
+               ticks: { color: muted, autoSkip: true, font: { family: "Inter", size: 13 },
                         callback: v => String(Math.floor((base + v) / 12)) } },
           y: { stacked: true, grid: { display: false }, border: { color: rule },
-               ticks: { color: c => labels[c.index] === hi ? fg : muted,
-                        font: c => ({ family: "Inter", weight: labels[c.index] === hi ? "600" : "400" }) } }
+               ticks: { autoSkip: false, color: c => labels[c.index] === hi ? fg : muted,
+                        font: c => ({ family: "Inter", size: 13, weight: labels[c.index] === hi ? "600" : "400" }) } }
         },
         plugins: { legend: { display: false }, tooltip: { callbacks: {
           title: i => "Cohort " + labels[i[0].dataIndex],
@@ -258,7 +270,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
       if (typeof Chart === "undefined") throw new Error("chart library didn't load");
       // Lay the chart out with Inter loaded: measured in the fallback font,
       // the cohort labels come out wider than their column and clip on the left.
-      const fonts = document.fonts ? document.fonts.load("600 12px Inter").catch(() => {}) : null;
+      const fonts = document.fonts ? document.fonts.load("600 13px Inter").catch(() => {}) : null;
       Promise.race([Promise.resolve(fonts), new Promise(r => setTimeout(r, 2000))])
         .then(() => draw(feed));
     })
@@ -355,14 +367,15 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
 
   function draw() {
     const month = sim.months[at], svg = $("sim-chart");
-    const left = 72, right = 64, width = 860, rowH = 24, plot = width - left - right, end = left + plot;
+    // Drawn at the width it is shown at, so its text is never scaled.
+    const width = svg.clientWidth || 860, left = 74, right = 70, rowH = 24, plot = width - left - right, end = left + plot;
     svg.setAttribute("viewBox", "0 0 " + width + " " + (sim.cohorts.length * rowH + 6));
     svg.replaceChildren();
     sim.cohorts.forEach((c, i) => {
       const row = byCohort[c.cohort][month.month], sel = c.cohort === cohort, y = 4 + i * rowH;
-      svg.appendChild(el("text", { x: left - 8, y: y + 13, "text-anchor": "end", class: sel ? "hi" : "" },
+      svg.appendChild(el("text", { x: left - 8, y: y + 13.5, "text-anchor": "end", class: sel ? "hi" : "" },
                          c.cohort + (c.settled ? "" : " *")));
-      if (!row) { svg.appendChild(el("text", { x: left, y: y + 13 }, "no figure")); return; }
+      if (!row) { svg.appendChild(el("text", { x: left, y: y + 13.5 }, "no figure")); return; }
       let x = left, clipped = false;
       PARTS.forEach(([k, name]) => {
         let w = row[k] / biggest * plot;
@@ -374,7 +387,7 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
         svg.appendChild(r);
         x += w;
       });
-      svg.appendChild(el("text", { x: x + 6, y: y + 13, class: sel ? "hi" : "" },
+      svg.appendChild(el("text", { x: x + 6, y: y + 13.5, class: sel ? "hi" : "" },
                          (clipped ? "› " : "") + num(row.total)));
     });
   }
@@ -395,8 +408,11 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
   // A year label under the slider at each January.
   function ticks() {
     const last = sim.months.length - 1;
+    // Skip years when there's no room for every label.
+    const every = Math.ceil(42 / ($("sim-ticks").clientWidth / last * 12 || 42));
+    let n = 0;
     $("sim-ticks").replaceChildren(...sim.months.flatMap((m, i) => {
-      if (!m.month.endsWith("-01") || !last) return [];
+      if (!m.month.endsWith("-01") || !last || n++ % every) return [];
       const s = document.createElement("span");
       s.style.left = (i / last * 100) + "%";
       s.textContent = m.month.slice(0, 4);
@@ -455,10 +471,15 @@ h1 { font-family: var(--display); font-weight: 600; font-size: 1.6rem; margin: 0
       r.checked = r.value === group;
       r.addEventListener("change", () => { if (r.checked) { group = r.value; drawOdds(); update(); } });
     });
-    ticks();
     $("sim").hidden = false;
+    ticks();
     drawOdds();
     update();
+    let drawn = $("sim-chart").clientWidth;
+    new ResizeObserver(() => {
+      const w = $("sim-chart").clientWidth;
+      if (w && w !== drawn) { drawn = w; ticks(); draw(); }
+    }).observe($("sim-chart"));
   }
 
   fetch("data.json", { cache: "no-store" })

@@ -638,7 +638,19 @@ The feed is packed (`packed`, about a fifth of the size): per cohort,
 compact JSON (about 120 KB, up from 30 KB before the 2035 horizon and the
 later cohorts). The page defaults to 2025-07 and urgent. Its Play button
 runs the slider from the first month, a month a second, and stops at the
-last (or when the slider is dragged; pressed again, it pauses). It has no tests:
+last (or when the slider is dragged; pressed again, it pauses).
+
+The page has four text sizes, the `--t-*` variables (13, 16, 20 and 28px); use
+those rather than new ones. Chart text is 13px at any width: the simulation's
+SVG is drawn at the width it's shown at (`clientWidth`, redrawn on resize), not
+scaled from a fixed viewBox, which shrank its labels to about 5px on a phone.
+The timeline's canvas can't read the variables, so its 13s are in the script.
+
+`refresh.sh` only compares the data, so after changing the page publish
+`index.html` too. Change it here as well as in the artifact: a copy changed
+only in the artifact is lost the next time this one is published.
+
+It has no tests:
 check it in a browser after changing it, with
 
 ```bash
