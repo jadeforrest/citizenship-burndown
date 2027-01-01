@@ -538,7 +538,7 @@ the HTML holds the last values as a fallback). It has no timestamp of
 its own, so the output only changes when the figures do.
 [artifact/index.html](artifact/index.html) draws it as a per-cohort timeline
 (waiting, the sweep, the leftovers to their half mark), x-axis gridlines at
-each January, and is published as a private claude.ai artifact
+each January, and is published as a public claude.ai artifact
 (https://claude.ai/artifact/TPdW5KacHCsxiYfxPoGm3N) with the data as its
 `data.json`. [artifact/refresh.sh](artifact/refresh.sh) regenerates
 `data.json.new` and prints `CHANGED`, `WIDGET` (only the iPhone widget's data
@@ -552,6 +552,7 @@ because `CLAUDE_CODE_ENTRYPOINT` is inherited), so `flpt_watch.py` can't do it i
 Instead the desktop app's daily `citizenship-artifact` scheduled task
 (16:15, `~/.claude/scheduled-tasks/citizenship-artifact/SKILL.md`) runs
 `refresh.sh` and publishes only on `CHANGED` or `WIDGET`; it runs while the app is open.
+It publishes `data.json` alone, never `index.html`, so it can't overwrite the page.
 
 ### Claude iPhone widget
 
@@ -646,8 +647,8 @@ SVG is drawn at the width it's shown at (`clientWidth`, redrawn on resize), not
 scaled from a fixed viewBox, which shrank its labels to about 5px on a phone.
 The timeline's canvas can't read the variables, so its 13s are in the script.
 
-`refresh.sh` only compares the data, so after changing the page publish
-`index.html` too. Change it here as well as in the artifact: a copy changed
+The daily task publishes only the data, so after changing the page publish
+`index.html` yourself. Change it here as well as in the artifact: a copy changed
 only in the artifact is lost the next time this one is published.
 
 It has no tests:
