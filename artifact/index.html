@@ -74,6 +74,8 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
   border: 1.5px solid var(--sweep); background: var(--sweep); color: #fff; cursor: pointer; }
 .play[aria-pressed="true"] { background: var(--bg); color: var(--fg); }
 .play:focus-visible { outline: 2px solid var(--sweep); outline-offset: 2px; }
+.buttons { display: flex; gap: 8px; }
+.play.restart { min-width: 44px; background: var(--bg); color: var(--fg); }
 .sim .speed { margin-top: 10px; }
 .slider input { width: 100%; min-height: 44px; accent-color: var(--sweep); margin: 0; }
 .slider output { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -94,6 +96,7 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
 @media (max-width: 600px) {
   .slider { grid-template-columns: auto minmax(0, 1fr); }
   .slider output { grid-area: 1 / 2; }
+  .restart span { display: none; }
   .slider input { grid-area: 2 / 1 / auto / -1; }
   .slider .ticks { grid-area: 3 / 1 / auto / -1; }
   .chance { min-height: 6.2em; }
@@ -117,7 +120,10 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
     <div class="legend" id="sim-legend" aria-hidden="true"></div>
     <svg id="sim-chart" role="img" aria-label="Estimated people still waiting in each cohort in the chosen month, split into urgent, bulge, actively processing and difficult cases."></svg>
     <div class="slider">
-      <button type="button" class="play" id="sim-play" aria-pressed="false">▶ Play</button>
+      <div class="buttons">
+        <button type="button" class="play" id="sim-play" aria-pressed="false">▶ Play</button>
+        <button type="button" class="play restart" id="sim-restart" aria-label="Restart from the first month" title="Restart from the first month">↺<span> Restart</span></button>
+      </div>
       <input type="range" id="sim-month" min="0" max="0" step="1" aria-label="Month">
       <output id="sim-month-label" for="sim-month"></output>
       <div class="ticks" id="sim-ticks" aria-hidden="true"></div>
@@ -457,8 +463,9 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
     slider.max = sim.months.length - 1;
     slider.value = at;
     slider.addEventListener("input", () => { stop(); at = +slider.value; update(); });
-    // Play: from the first month, a month every 1.5, 4 or 8 seconds (the speed
-    // picked, which can change while it runs), stopping at the last.
+    // Play: from the slider's month, so it resumes after a pause, a month every
+    // 1.5, 4 or 8 seconds (the speed picked, which can change while it runs),
+    // stopping at the last. Restart plays from the first, as Play does at the last.
     let timer = null;
     const play = $("sim-play");
     const run = () => { clearInterval(timer); timer = setInterval(step, +document.querySelector('input[name="sim-speed"]:checked').value); };
@@ -470,12 +477,15 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
       if (at >= sim.months.length - 1) { stop(); return; }
       slider.value = ++at; update();
     }
-    play.addEventListener("click", () => {
-      if (timer) { stop(); return; }
-      at = 0; slider.value = 0; update();
+    function start(from) {
+      at = from; slider.value = at; update();
       play.textContent = "❚❚ Pause"; play.setAttribute("aria-pressed", "true");
       run();
+    }
+    play.addEventListener("click", () => {
+      if (timer) stop(); else start(at >= sim.months.length - 1 ? 0 : at);
     });
+    $("sim-restart").addEventListener("click", () => start(0));
     document.querySelectorAll('input[name="sim-speed"]').forEach(r =>
       r.addEventListener("change", () => { if (timer) run(); }));
     $("sim-cohort").addEventListener("change", e => { cohort = e.target.value; drawOdds(); update(); });
