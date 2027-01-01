@@ -8,7 +8,7 @@
 :root {
   --bg: #fbfbf9; --fg: #17191c; --muted: #6b6e72; --rule: #e3e3de;
   --wait: #d6d5cf; --sweep: #c8102e; --left: rgba(200, 16, 46, 0.14);
-  --hi-wait: #b3b1a9;
+  --hi-wait: #b3b1a9; --grid: #b9b9b1;
   --display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --body: "Inter", system-ui, -apple-system, sans-serif;
   /* The whole type scale: labels and charts, text, section headings, title. */
@@ -18,17 +18,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #141517; --fg: #ecebe7; --muted: #9a9b9d; --rule: #2b2c2f;
   --wait: #3a3b3e; --sweep: #ef4a5f; --left: rgba(239, 74, 95, 0.18);
-  --hi-wait: #5c5d60; color-scheme: dark } }
+  --hi-wait: #5c5d60; --grid: #5a5b60; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #141517; --fg: #ecebe7; --muted: #9a9b9d; --rule: #2b2c2f;
   --wait: #3a3b3e; --sweep: #ef4a5f; --left: rgba(239, 74, 95, 0.18);
-  --hi-wait: #5c5d60; color-scheme: dark }
+  --hi-wait: #5c5d60; --grid: #5a5b60; color-scheme: dark }
 body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: var(--t-body); line-height: 1.55; }
 main { max-width: 860px; margin: 0 auto; padding-block: 28px 40px;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 h1 { font-family: var(--display); font-weight: 600; font-size: var(--t-h1); line-height: 1.15; margin: 0; text-wrap: balance; }
 .sub { color: var(--muted); margin: 8px 0 28px; font-variant-numeric: tabular-nums; }
+.about { color: var(--muted); margin: 0 0 12px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: var(--t-sm); color: var(--muted); margin-bottom: 10px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .sw { width: 12px; height: 12px; border-radius: 2px; box-sizing: border-box; }
@@ -143,6 +144,7 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
     </div>
   </section>
   <h2>Timeline by cohort</h2>
+  <p class="about" id="timeline-about"></p>
   <div class="legend" aria-hidden="true">
     <span><span class="sw" style="background:var(--wait)"></span>waiting for the sweep</span>
     <span><span class="sw" style="background:var(--sweep)"></span>sweep passing through</span>
@@ -233,7 +235,7 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
         layout: { padding: { left: 4, right: 36 } },
         datasets: { bar: { barThickness: 20, borderRadius: 3, grouped: false } },
         scales: {
-          x: { min: 0, max, grid: { color: rule }, border: { color: rule },
+          x: { min: 0, max, grid: { color: css("--grid") }, border: { color: rule },
                afterBuildTicks: s => {
                  const ticks = [];
                  for (let v = 12 - base % 12; v <= max; v += 12) ticks.push({ value: v });
@@ -250,9 +252,10 @@ h2 { font-family: var(--display); font-weight: 600; font-size: var(--t-h2); line
           label: i => tip(rows[i.dataIndex], i.dataset.key) } } }
       }
     });
-    sub.textContent = (feed.updated ? "IRCC last updated its figures " + feed.updated + ". "
-                                    : "Estimates from IRCC's " + nice(feed.period) + " figures. ")
-      + hi + " is highlighted. Gridlines mark the start of each year.";
+    sub.textContent = (feed.updated ? "IRCC last updated its figures " + feed.updated + "."
+                                    : "Estimates from IRCC's " + nice(feed.period) + " figures.");
+    document.getElementById("timeline-about").textContent =
+      hi + " is highlighted. Vertical lines mark the start of each year.";
   }
 
   // The notes' figures from feed.model; the HTML holds the last published
